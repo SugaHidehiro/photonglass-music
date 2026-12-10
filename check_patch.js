@@ -8,10 +8,9 @@ const playwright = require("playwright");
 const chords = { C: [0, 4, 7], F: [0, 5, 9], Am: [0, 4, 9], G: [2, 7, 11] };
 const modes = ["scan", "bits", "ca", "bytes", "arp"];
 const presets = ["1", "2", "3", "4", "5", "7", "8", "9", "10", "11"];
-const theoryPresets = [...presets, "12"];
 const timbreOutputs = ["brightness", "hollow", "scene_wave", "scene_row", "fm", "fm_ratio", "attack",
   "release", "breath", "detune", "drive", "crush", "cutoff", "resonance"];
-const rhythmOutputs = ["tempo", "density", "subdivision", "swing", "stutter", "legato"];
+const rhythmOutputs = ["tempo", "density", "subdivision", "swing", "stutter"];
 const pageOptions = { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true };
 
 function watchErrors(page, errors) {
@@ -37,22 +36,8 @@ async function watchOscillators(page) {
 
     let nextOscillatorIsNote = false;
     const watchNote = (play) => (...args) => {
-      const index = window.notes.length;
       nextOscillatorIsNote = true;
-      try {
-        const voice = play(...args);
-        if (patch.theory && window.notes.length > index) {
-          const articulation = args[5];
-          Object.assign(window.notes[index], {
-            degree: key.degree,
-            bar: theoryBarNumber,
-            step: barStep,
-            part: articulation.destination ? "support" : articulation.bass ? "bass" : "melody",
-            length: args[2]
-          });
-        }
-        return voice;
-      }
+      try { return play(...args); }
       finally { nextOscillatorIsNote = false; }
     };
     tone = watchNote(tone);
@@ -74,8 +59,7 @@ async function watchOscillators(page) {
       nextOscillatorIsNote = false;
       const setWave = oscillator.setPeriodicWave.bind(oscillator);
       const start = oscillator.start.bind(oscillator);
-      const stop = oscillator.stop.bind(oscillator);
-      let wave, note;
+      let wave;
       oscillator.setPeriodicWave = (value) => {
         wave = waves.get(value);
         setWave(value);
@@ -83,13 +67,8 @@ async function watchOscillators(page) {
       oscillator.start = (time) => {
         start(time);
         const active = [...voices].filter((voice) => voice.time <= time && time < voice.end).length + Number(Boolean(drone)) + 1;
-        note = { hz: settings.frequency, time, chord: key?.name, mode: patch.mode, active, wave,
-          light: inputs.light, brightness: effective.brightness };
-        window.notes.push(note);
-      };
-      oscillator.stop = (time) => {
-        stop(time);
-        if (note) note.end = time;
+        window.notes.push({ hz: settings.frequency, time, chord: key?.name, mode: patch.mode, active, wave,
+          light: inputs.light, brightness: effective.brightness });
       };
       return oscillator;
     };
@@ -248,7 +227,6 @@ async function checkShare(browser, page, errors) {
   try {
     await restored.goto(url);
     assert.deepEqual(await restored.evaluate(() => patch), expected);
-    assert.equal(await restored.locator("#theory").isChecked(), false);
     const route = restored.locator("#routes .route").last();
     assert.equal(await route.locator('[data-field="input"]').inputValue(), "light");
     assert.equal(await route.locator('[data-field="output"]').inputValue(), "cutoff");
@@ -259,7 +237,6 @@ async function checkShare(browser, page, errors) {
     await restored.goto(legacy.href);
     const old = await restored.evaluate(() => patch);
     assert.equal(old.base.scene_wave, 1);
-    assert.equal(old.theory, true);
     assert.equal(old.base.note_length, .4);
     assert.equal(old.links[0].output, "timbre");
   } finally {
@@ -283,7 +260,6 @@ async function checkSave(page) {
   await page.locator("#preset").selectOption("1");
   await page.getByRole("button", { name: "開く", exact: true }).click();
   assert.deepEqual(await page.evaluate(() => patch), expected);
-  assert.equal(await page.locator("#theory").isChecked(), false);
   console.log("名前を付けて保存し、別の設定から開き直せる");
 }
 
@@ -477,7 +453,7 @@ async function checkRuleDirections(browser, url, errors) {
     const { light, top, bottom } = await page.evaluate(() => {
       const probe = (...pairs) => {
         const links = pairs.map(([input, output]) => randomRuleLink(findRule({ input, output })));
-        applyPatch({ v: 1, theory: false, mode: "scan", base: setRuleBases({ ...defaults }, links), links });
+        applyPatch({ v: 1, mode: "scan", base: setRuleBases({ ...defaults }, links), links });
       };
       startedAt = 0;
       probe(["light", "register"]);
@@ -515,174 +491,6 @@ async function checkRuleDirections(browser, url, errors) {
   }
 }
 
-async function checkTheory(browser, url, errors) {
-  const page = await browser.newPage(pageOptions);
-  try {
-    watchErrors(page, errors);
-    await page.goto(url.href);
-    const toggle = page.getByRole("checkbox", { name: "音楽理論で整える" });
-    assert.equal(await toggle.isChecked(), true);
-    await watchOscillators(page);
-    await page.evaluate(() => {
-      patch.base.tempo = 1;
-      patch.base.swing = 0;
-      patch.base.spread = 1;
-      configureChange();
-      window.theorySteps = [];
-      const schedule = scheduleStep;
-      scheduleStep = (time) => {
-        const duration = schedule(time);
-        if (patch.theory && window.theorySteps) {
-          const cue = cues.at(-1);
-          window.theorySteps.push({ ...cue, duration });
-        }
-        return duration;
-      };
-    });
-    await page.getByRole("button", { name: "はじめる", exact: true }).tap();
-    await page.waitForFunction(() => window.theorySteps.length >= 16);
-    await page.evaluate(() => {
-      patch.base.chord = .95;
-      configureChange();
-    });
-    await page.waitForFunction(() => window.theorySteps.length >= 128);
-    await page.waitForFunction(() => byId("key").textContent === "IV–V–iii–vi ／ いま I（C）");
-    assert.equal(await page.locator("#rhythm").isVisible(), true);
-    const { notes, grid } = await page.evaluate(() => ({
-      notes: window.notes.filter((note) => note.bar < 8),
-      grid: window.theorySteps.slice(0, 128)
-    }));
-    const bars = grid.filter((_, i) => i % 16 === 0);
-    const expected = ["I", "V", "vi", "IV", "IV", "V", "iii", "V"];
-    const chordTones = { I: [0, 4, 7, 11], ii: [2, 5, 9, 0], iii: [4, 7, 11, 2],
-      IV: [5, 9, 0, 4], V: [7, 11, 2, 5], vi: [9, 0, 4, 7] };
-    const midi = ({ hz }) => Math.round(69 + 12 * Math.log2(hz / 440));
-    const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < .00001, actual + " ≠ " + expected);
-    for (let i = 0; i < grid.length; i++) {
-      const { key, progression } = grid[i];
-      assert.equal(key.degree, i >= 120 ? "I" : expected[Math.floor(i / 16)]);
-      assert.deepEqual(progression, i < 64 ? ["I", "V", "vi", "IV"] : ["IV", "V", "iii", "vi"]);
-    }
-    for (const note of notes) {
-      const pitch = midi(note);
-      near(note.hz, 440 * 2 ** ((pitch - 69) / 12));
-      assert.ok([0, 2, 4, 5, 7, 9, 11].includes(pitch % 12), "ハ長調の音階外");
-      assert.ok(note.active <= 6, "理論オンで同時発音が6音を超えました。");
-      if (note.part === "melody" && note.step % 4 === 0) {
-        assert.ok(chordTones[note.degree].slice(0, 3).includes(pitch % 12), "拍の頭で和音外");
-      }
-    }
-    const melody = notes.filter(({ part }) => part === "melody");
-    const pairs = melody.slice(1).map((note, i) => [melody[i], note]);
-    const smooth = pairs.filter(([a, b]) => Math.abs(midi(b) - midi(a)) <= 9).length / pairs.length;
-    assert.ok(smooth >= .9, "6度以内の旋律の割合 " + smooth);
-    for (const [a, b] of pairs) assert.ok(a.end <= b.time + .00001, "旋律が重なりました。");
-    const intervals = pairs.map(([a, b]) => (b.time - a.time) / (60 / 160 / 4));
-    for (const [name, matches] of [
-      ["16分", (value) => Math.abs(value - 1) < .001],
-      ["8分", (value) => Math.abs(value - 2) < .001],
-      ["4分以上", (value) => value >= 4 - .001]
-    ]) assert.ok(intervals.some(matches), name + "音符の間隔がありません。");
-
-    for (const [i, bar] of bars.entries()) {
-      assert.ok(melody.some((note) => note.bar === i && note.step === 0), (i + 1) + "小節目に頭の旋律がありません。");
-      const bass = notes.filter((note) => note.bar === i && note.part === "bass");
-      assert.deepEqual(bass.map((note) => note.step), [0, 8]);
-      assert.equal(midi(bass[0]) % 12, chordTones[bar.key.degree][0]);
-      assert.ok(bass[0].wave.imaginary[2] > 0, "低音に2倍音がありません。");
-      bass.forEach((note) => near(note.end - note.time, 120 / 160));
-      const supports = notes.filter((note) => note.bar === i && note.part === "support");
-      for (const step of i === 7 ? [0, 8] : [0]) {
-        const voices = supports.filter((note) => note.step === step);
-        const pitches = chordTones[grid[i * 16 + step].key.degree];
-        assert.deepEqual(voices.map((note) => midi(note) % 12).sort(), pitches.slice().sort());
-        voices.forEach((note) => near(note.end - note.time, (i === 7 ? 120 : 240) / 160));
-      }
-    }
-    for (const i of [0, 4]) {
-      assert.deepEqual(bars[i + 1].rhythm.slice(0, 3), bars[i].rhythm.slice(0, 3));
-      assert.notEqual(bars[i + 1].rhythm[3], bars[i].rhythm[3]);
-      assert.equal(bars[i + 3].rhythm[3], "伸ばす");
-    }
-    const tonic = melody.find(({ bar, step }) => bar === 7 && step === 8);
-    assert.ok(tonic && !melody.some(({ bar, step }) => bar === 7 && step > 8));
-    near(tonic.length / (.5 + .5 * .7), 120 / 160);
-    console.log("理論オン8小節: 進行と V→I、ハ長調、強拍の和音内、6度以内 " +
-      (smooth * 100).toFixed(1) + "%、16分・8分・4分以上、低音と和音の長さ、同時発音6音以内");
-
-    const pause = page.getByRole("button", { name: "サブ", exact: true });
-    await pause.tap();
-    const frames = await page.evaluate(() => {
-      window.theorySteps = undefined;
-      return [0, 9, 0].map((seconds) => {
-        drawDemo(seconds);
-        photo = captureScore();
-        refreshScore();
-        return { light: photo.averaged.reduce((sum, value) => sum + value, 0), rhythm: rhythmForBar() };
-      });
-    });
-    assert.notEqual(frames[0].light, frames[1].light);
-    assert.notDeepEqual(frames[0].rhythm, frames[1].rhythm);
-    assert.deepEqual(frames[0], frames[2]);
-    await pause.tap();
-
-    const checkPlayback = async (label, mode) => {
-      const start = await page.evaluate(() => audio.currentTime + .045);
-      const handle = await page.waitForFunction(({ start, mode }) => window.notes.find((note) =>
-        note.part === "melody" && note.mode === mode && note.time >= start && note.time <= audio.currentTime),
-        { start, mode }, { timeout: 6500 });
-      await handle.dispose();
-      assert.equal(await toggle.isChecked(), true, label);
-      assert.deepEqual(errors, []);
-    };
-    for (const mode of modes) {
-      await page.locator("#mode").selectOption(mode);
-      await checkPlayback(mode, mode);
-    }
-    for (const id of theoryPresets) {
-      await page.locator("#preset").selectOption(id);
-      await checkPlayback("プリセット " + id, await page.locator("#mode").inputValue());
-    }
-    for (let i = 0; i < 10; i++) {
-      await page.locator("#rule-dice").click();
-      await checkPlayback("ルールでおまかせ " + (i + 1), await page.locator("#mode").inputValue());
-    }
-    console.log("理論オン: a・a′と終止、明るさの異なる2時点のリズム、5方式・11プリセット・ルールでおまかせ10回で発音、エラー0件");
-
-    await pause.tap();
-    await page.locator("#preset").selectOption("1");
-    await page.evaluate(() => {
-      window.theorySteps = [];
-      Object.assign(patch.base, { tempo: 1, swing: 1, stutter: 1 });
-      configureChange();
-    });
-    const start = await page.evaluate(() => window.notes.length);
-    await pause.tap();
-    await page.waitForFunction(() => window.theorySteps.length >= 8);
-    const repeated = await page.evaluate((start) => ({
-      notes: window.notes.slice(start),
-      steps: window.theorySteps.slice(0, 8)
-    }), start);
-    assert.deepEqual(repeated.steps.map(({ position }) => position), [0, 1, 2, 3, 0, 1, 2, 3]);
-    const tick = 60 / 160 / 4;
-    assert.ok(repeated.steps[1].time - repeated.steps[0].time > tick, "16分音符の裏が遅れていません。");
-    assert.ok(repeated.steps[2].time - repeated.steps[0].time > 2 * tick, "8分音符の裏が遅れていません。");
-    assert.equal(repeated.notes.filter(({ part, step }) => part === "support" && step === 0).length, 3);
-    await page.locator("#outputs summary").click();
-    await setRange(page.locator("#base-silence"), 1);
-    await checkMuted(page, "理論オンの silence=1");
-    console.log("理論オン: スタッター、8分・16分のスウィング、既定の三和音、沈黙最大で発音0");
-    const allNotes = await page.evaluate(() => window.notes);
-    assert.ok(allNotes.every((note) => note.active <= 6));
-    await page.locator("#preset").selectOption("10");
-    await toggle.uncheck();
-    assert.equal(await page.locator("#rhythm").isVisible(), false);
-    checkNotes(await playFor(page, 3000), "再生中に理論オフ");
-  } finally {
-    await page.close();
-  }
-}
-
 async function check() {
   const browser = await playwright[process.env.PLAYWRIGHT_BROWSER || "webkit"].launch();
   try {
@@ -691,9 +499,7 @@ async function check() {
     watchErrors(page, errors);
     const url = pathToFileURL(path.join(__dirname, "patch.html"));
     url.searchParams.set("demo", "1");
-    await checkTheory(browser, url, errors);
     await page.goto(url.href);
-    await page.getByRole("checkbox", { name: "音楽理論で整える" }).uncheck();
     await watchOscillators(page);
     await page.getByRole("button", { name: "はじめる", exact: true }).tap();
     await page.waitForFunction(() => audio?.state === "running" && window.notes.length > 0);
