@@ -225,7 +225,7 @@ const outputNames = {
   loop_b: "2つ目のループ", silence: "沈黙", threshold: "モードのつまみ",
   brightness: "倍音の明るさ", hollow: "中空さ", scene_wave: "景色の波形", scene_row: "波形を取る行",
   fm: "FM の深さ", fm_ratio: "FM の比", attack: "立ち上がり", release: "余韻",
-  breath: "息の音", detune: "厚み", drive: "歪み", crush: "粗さ"
+  breath: "息の音", detune: "厚み", drive: "歪み", crush: "粗さ", legato: "音のつながり"
 };
 const defaults = {
   tempo: .36, density: .72, register: .48, spread: .8, chord: 0,
@@ -233,7 +233,7 @@ const defaults = {
   cutoff: .66, resonance: .08, reverb: .17, delay: 0, pan: .5,
   volume: .76, drone: 0, chance: 0, bend: .5, stutter: 0, loop_b: 0, silence: 0, threshold: .5,
   brightness: .29, hollow: 1, scene_wave: 0, scene_row: .5, fm: 0, fm_ratio: .08,
-  attack: .3, release: 0, breath: 0, detune: 0, drive: 0, crush: 0
+  attack: .3, release: 0, breath: 0, detune: 0, drive: 0, crush: 0, legato: .7
 };
 const modeNames = {
   scan: "走査線", bits: "ビットプレーン", ca: "セル・オートマトン", bytes: "生のバイト", arp: "アルペジオ"
@@ -250,6 +250,7 @@ const connectionRules = [
   ["edge", "fm", 1, "角ばるほど金属的", "感覚の対応"],
   ["edge", "attack", -1, "角ばるほど鋭く立ち上がる", "感覚の対応"],
   ["edge", "density", 1, "ごちゃごちゃほど音数が多い", "見立て"],
+  ["edge_dir", "legato", -1, "横線が多いほど音が長くつながる", "見立て"],
   ["saturation", "brightness", 1, "鮮やかなほど倍音が多い", "見立て"],
   ["contrast", "cutoff", 1, "くっきりほど音もくっきり", "見立て"],
   ["colors", "spread", 1, "色が多いほど和音が広がる", "見立て"],
@@ -371,7 +372,7 @@ const sceneInputs = ["hue", "saturation", "light", "contrast", "edge", "edge_dir
 const otherInputs = ["dark", "sameness", "main_hold", "up_hold", "down_hold", "tap_tempo", "clock", "elapsed", "lfo_slow", "noise"];
 const timbreOutputs = ["brightness", "hollow", "scene_wave", "scene_row", "fm", "fm_ratio", "attack",
   "release", "breath", "detune", "drive", "crush", "cutoff", "resonance"];
-const rhythmOutputs = ["tempo", "density", "subdivision", "swing", "stutter"];
+const rhythmOutputs = ["tempo", "density", "subdivision", "swing", "stutter", "legato"];
 const visualInputs = [...bodyInputs, ...sceneInputs];
 const diceOutputs = Object.keys(outputNames).filter((name) => !["volume", "silence", "stutter"].includes(name));
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -397,7 +398,8 @@ function randomBase() {
     brightness: Math.random(), hollow: Math.random(), scene_wave: Math.random(), scene_row: Math.random(),
     fm: between(0, .4), fm_ratio: Math.random(), attack: between(0, .55), release: between(0, .55),
     breath: between(0, .5), detune: Math.random(), resonance: between(0, .35),
-    drive: Math.random() < .5 ? 0 : between(.01, 1), crush: Math.random() < .5 ? 0 : between(.01, 1)
+    drive: Math.random() < .5 ? 0 : between(.01, 1), crush: Math.random() < .5 ? 0 : between(.01, 1),
+    legato: between(.3, 1)
   };
   for (const key of Object.keys(base)) base[key] = Math.round(base[key] * 100) / 100;
   return base;
@@ -1584,6 +1586,7 @@ function stepPhase() {
   return repeat?.offset ?? barStep % subdivisions;
 }
 
+const lastNoteLengths = [];
 function scheduleStep(time) {
   const phase = stepPhase();
   if (phase === 0) {
@@ -1609,11 +1612,26 @@ function scheduleStep(time) {
     const notes = chooseNotes(score[position], secondary, position);
     const length = duration * (.23 + 2.7 * effective.note_length) + .018;
     const available = Math.min(onsetLimit - Number(drone?.time === time), voiceLimit - active - Number(Boolean(drone)));
+    // 音のつながり：楽譜で横に続いている同じ行は、1つの長い音として鳴らす（ピアノロールの読み方）。
+    // 横に伸びた明るい帯は長い音、点のような明るさは短い音になり、音の長さも景色で決まる。
+    const tie = effective.legato > .15;
+    const runLength = (degree) => {
+      let run = 1;
+      while (run < 8 && score[wrap(position + run, steps)]?.includes(degree)) run++;
+      return run;
+    };
     let wave;
     for (const degree of notes.slice(0, Math.max(0, available))) {
+      if (tie && score[wrap(position - 1, steps)]?.includes(degree)) continue;
       if (effective.silence > 0 && Math.random() < effective.silence) continue;
       wave ??= toneWave();
-      tone(midiFor(degree), time, length, .15, wave);
+      const run = tie ? runLength(degree) : 1;
+      const held = run > 1 ? duration * (run - 1) * effective.legato + length : length;
+      // 長い音は少し強く、短い音は少し弱く（強弱にもばらつきを出す）
+      const level = .15 * (run > 1 ? 1.08 : .9);
+      tone(midiFor(degree), time, held, level, wave);
+      lastNoteLengths.push(held);
+      if (lastNoteLengths.length > 200) lastNoteLengths.shift();
     }
   }
   if (repeat) {

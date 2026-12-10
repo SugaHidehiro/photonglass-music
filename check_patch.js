@@ -378,7 +378,7 @@ function checkRuleLinks(links, rules, label) {
 async function checkRulePatches(page, errors) {
   const table = await page.evaluate(() => connectionRules);
   const rules = new Map(table.map((rule) => [routeKey(rule), rule]));
-  assert.equal(rules.size, 30);
+  assert.equal(rules.size, 31);
   const dice = page.getByRole("button", { name: "ルールでおまかせ", exact: true });
   assert.match(await dice.getAttribute("class"), /\bprimary\b/);
   for (let i = 0; i < 30; i++) {

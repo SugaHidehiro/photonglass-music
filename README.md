@@ -62,6 +62,10 @@ PLAYWRIGHT_BROWSER=webkit node check_patch.js
 
 Spence, C. (2011). Crossmodal correspondences: A tutorial review. *Attention, Perception, & Psychophysics, 73*, 971–995. [出版社の掲載ページ](https://doi.org/10.3758/s13414-010-0073-7)
 
+## 音のつながり（パッチベイ）
+
+出力「音のつながり」が大きいほど、楽譜の同じ行で横に続いている明るいマスを1つの長い音として鳴らします（ピアノロールと同じ読み方）。横に伸びた明るい帯は長い音、点のような明るさは短い音になり、音の長さも景色で決まります。ルール「エッジの向き → 音のつながり（横線が多いほど音が長くつながる、見立て）」があります。アルペジオは同じ音が続かないので変わりません。
+
 ## ライセンス
 
 GPL-3.0-only（PHOTON GLASS のソフトウェアに合わせています）。PHOTON GLASS を基にした試作です。
