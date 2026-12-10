@@ -366,12 +366,28 @@ async function checkSensoryPreset(page) {
 
   const { rules, links } = await page.evaluate(() => ({ rules: connectionRules, links: patch.links }));
   const expected = new Map();
-  for (const { input, output, sign, basis } of rules) {
-    if (["感覚の対応", "体の動作"].includes(basis) && !expected.has(output)) {
+  const leading = [["hue", "chord"], ["saturation", "fm"], ["colors", "spread"]]
+    .map(([input, output]) => rules.find((rule) => rule.input === input && rule.output === output));
+  for (const { input, output, sign, basis } of [...leading, ...rules]) {
+    if ((leading.some((rule) => rule.input === input && rule.output === output) ||
+        ["感覚の対応", "体の動作"].includes(basis)) && output !== "tempo" && !expected.has(output)) {
       expected.set(output, { input, output, amount: sign, curve: "linear" });
     }
   }
   assert.deepEqual(links, [...expected.values()]);
+  assert.ok(!links.some(({ output }) => output === "tempo"), "感覚の対応でテンポがつながっています");
+  // 色相で和音が変わり、振れ幅で端に張りつかない。テンポは急に変わらない。
+  await page.evaluate(() => { inputs.hue = .4; });
+  await page.waitForFunction(() => effective.chord > .3 && effective.chord < .5);
+  const tempo = await page.evaluate(() => {
+    const before = effective.tempo;
+    patch.base.tempo = 1;
+    recalculate();
+    const after = effective.tempo;
+    patch.base.tempo = before;
+    return after - before;
+  });
+  assert.ok(tempo > 0 && tempo < .05, "テンポが1フレームで大きく変わります");
 
   const swing = page.getByRole("slider", { name: "振れ幅", exact: true });
   assert.equal(Number(await swing.inputValue()), 2);
@@ -387,7 +403,7 @@ async function checkSensoryPreset(page) {
 
   const first = page.locator("#routes .route").first();
   const reason = first.locator(".route-reason");
-  assert.equal(await reason.textContent(), "明るいほど高い（感覚の対応）");
+  assert.equal(await reason.textContent(), "色で和音を選ぶ（見立て）");
   await setRange(first.locator('[data-field="amount"]'), -.8);
   assert.equal(await reason.textContent(), "ルールと逆向き");
   await first.locator('[data-field="output"]').selectOption("volume");

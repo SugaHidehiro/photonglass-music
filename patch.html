@@ -246,6 +246,7 @@ const connectionRules = [
   ["edge", "density", 1, "ごちゃごちゃほど音数が多い", "見立て"],
   ["edge_dir", "legato", -1, "横線が多いほど音が長くつながる", "見立て"],
   ["saturation", "brightness", 1, "鮮やかなほど倍音が多い", "見立て"],
+  ["saturation", "fm", 1, "鮮やかなほどきらびやかに響く", "見立て"],
   ["contrast", "cutoff", 1, "くっきりほど音もくっきり", "見立て"],
   ["colors", "spread", 1, "色が多いほど和音が広がる", "見立て"],
   ["colors", "detune", 1, "色が多いほど音が重なる", "見立て"],
@@ -274,13 +275,19 @@ function findRule({ input, output }) {
   return connectionRules.find((rule) => rule.input === input && rule.output === output);
 }
 
+// 色相・彩度・色の数のように、見て分かる入力で分かりやすく変わるつなぎを先に置く。
+// テンポは歩調で目まぐるしく変わるので、プリセットではつながない。
+const sensoryFirst = [["hue", "chord"], ["saturation", "fm"], ["colors", "spread"]];
 function sensoryPresetLinks() {
   const links = [];
-  for (const rule of connectionRules) {
-    if ((rule.basis === "感覚の対応" || rule.basis === "体の動作") &&
-        !links.some(({ output }) => output === rule.output)) {
+  const add = (rule) => {
+    if (rule && rule.output !== "tempo" && !links.some(({ output }) => output === rule.output)) {
       links.push(link(rule.input, rule.output, rule.sign));
     }
+  };
+  for (const [input, output] of sensoryFirst) add(findRule({ input, output }));
+  for (const rule of connectionRules) {
+    if (rule.basis === "感覚の対応" || rule.basis === "体の動作") add(rule);
   }
   return links;
 }
@@ -319,6 +326,8 @@ if (demo) {
   document.querySelectorAll(".top a").forEach((anchor) => { anchor.search = "?demo=1"; });
 }
 
+const unswung = new Set(["chord", "tempo", "scene_row"]);
+let smoothTempo;
 function recalculate() {
   Object.assign(effective, patch.base);
   const linkedOutputs = new Set();
@@ -327,9 +336,14 @@ function recalculate() {
     linkedOutputs.add(output);
   }
   for (const name of linkedOutputs) {
+    // 和音・テンポ・波形を取る行は、押し広げると端の値に張りつくので広げない。
+    if (unswung.has(name)) continue;
     effective[name] = .5 + (effective[name] - .5) * patch.swing;
   }
   for (const name of Object.keys(outputNames)) effective[name] = unit(effective[name]);
+  // テンポは数秒かけて追いつかせ、急に変わらないようにする。
+  smoothTempo = smoothTempo === undefined ? effective.tempo : ease(smoothTempo, effective.tempo, .01);
+  effective.tempo = smoothTempo;
 }
 
 function presetPatch(id) {
@@ -1089,7 +1103,7 @@ let playingCue, repeat;
 const cues = [];
 const voices = new Set();
 const retiredBuses = [];
-const bpmFor = () => 30 * 8 ** effective.tempo;
+const bpmFor = () => 60 + 80 * effective.tempo;
 const octaveFor = () => 1 + bucket(effective.register, 6);
 const bendFor = () => 700 * (2 * effective.bend - 1);
 
