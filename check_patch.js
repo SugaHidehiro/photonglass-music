@@ -366,7 +366,9 @@ async function checkSensoryPreset(page) {
 
   const { rules, links } = await page.evaluate(() => ({ rules: connectionRules, links: patch.links }));
   const expected = new Map();
-  const leading = [["hue", "chord"], ["saturation", "fm"], ["colors", "spread"]]
+  const leading = [["light", "register"], ["edge", "density"], ["saturation", "brightness"],
+    ["head_x", "pan"], ["head_y", "bend"], ["hue", "chord"], ["still", "release"], ["walk", "tempo"],
+    ["colors", "spread"], ["saturation", "fm"]]
     .map(([input, output]) => rules.find((rule) => rule.input === input && rule.output === output));
   for (const { input, output, sign, basis } of [...leading, ...rules]) {
     if ((leading.some((rule) => rule.input === input && rule.output === output) ||
@@ -403,7 +405,7 @@ async function checkSensoryPreset(page) {
 
   const first = page.locator("#routes .route").first();
   const reason = first.locator(".route-reason");
-  assert.equal(await reason.textContent(), "色で和音を選ぶ（見立て）");
+  assert.equal(await reason.textContent(), "明るいほど高い（感覚の対応）");
   await setRange(first.locator('[data-field="amount"]'), -.8);
   assert.equal(await reason.textContent(), "ルールと逆向き");
   await first.locator('[data-field="output"]').selectOption("volume");

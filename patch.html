@@ -276,7 +276,10 @@ function findRule({ input, output }) {
 }
 
 // 色相・彩度・色の数のように、見て分かる入力で分かりやすく変わるつなぎを先に置く。
-const sensoryFirst = [["hue", "chord"], ["saturation", "fm"], ["colors", "spread"]];
+// 変化の激しい入力ほど、変化の分かりやすい音につなぐ（どちらも上から順。見立て、実測はしていない）。
+const sensoryFirst = [["light", "register"], ["edge", "density"], ["saturation", "brightness"],
+  ["head_x", "pan"], ["head_y", "bend"], ["hue", "chord"], ["still", "release"], ["walk", "tempo"],
+  ["colors", "spread"], ["saturation", "fm"]];
 // 歩調→テンポは効きを弱める（テンポは recalculate で数秒かけて追いつく）。
 const sensoryAmounts = { tempo: .5 };
 function sensoryPresetLinks() {
