@@ -68,7 +68,7 @@
   #error { color: #9e272c; }
   #status, #preset-description, #audio-state { color: var(--muted); }
   .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
-  .dice { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 12px; }
+  .dice { display: grid; grid-template-columns: minmax(0, 1fr) max-content max-content; gap: 8px; margin-top: 12px; }
   label.field { display: grid; gap: 4px; min-width: 0; }
   label.field > span { font-weight: 650; }
   .route { background: var(--surface); border-inline-start: 3px solid var(--signal); border-radius: 6px; padding: 8px; margin-top: 8px; }
@@ -76,6 +76,7 @@
   .arrow { color: var(--signal); }
   .route-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 142px) auto; align-items: end; gap: 6px; margin-top: 6px; }
   .amount-value { white-space: nowrap; }
+  .route-reason { margin-top: 4px; color: var(--muted); font-size: .85rem; }
   .empty { color: var(--muted); margin-top: 6px; }
   summary { cursor: pointer; padding-block: 9px; }
   .meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 0 16px; }
@@ -96,6 +97,8 @@
   .press { touch-action: none; user-select: none; -webkit-user-select: none; }
   @media (max-width: 359px) {
     .settings { grid-template-columns: minmax(0, 1fr); }
+    .dice { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #rule-dice { grid-column: 1 / -1; }
     .route-settings { grid-template-columns: minmax(0, 1fr) minmax(0, 108px) auto; }
   }
 </style>
@@ -131,7 +134,8 @@
       <label class="field"><span>楽譜の作り方</span><select id="mode"></select></label>
     </div>
     <div class="dice">
-      <button id="dice" class="primary" type="button">おまかせ</button>
+      <button id="rule-dice" class="primary" type="button">ルールでおまかせ</button>
+      <button id="dice" type="button">おまかせ</button>
       <button id="mutate" type="button">少し変える</button>
     </div>
     <p id="preset-description"></p>
@@ -237,6 +241,62 @@ const modeNames = {
 const curveNames = { linear: "直線", ease: "ゆっくり立ち上がる", steps: "段階" };
 const curves = { linear: (x) => x, ease: (x) => x * x, steps: (x) => Math.round(x * 4) / 4 };
 const link = (input, output, amount, curve = "linear") => ({ input, output, amount, curve });
+const connectionRules = [
+  ["light", "register", 1, "明るいほど高い", "感覚の対応"],
+  ["light", "brightness", 1, "明るいほど明るい音色", "感覚の対応"],
+  ["sky", "register", 1, "上が明るいほど高い", "感覚の対応"],
+  ["center_y", "scene_row", 1, "明るい所の行を波形にする", "見立て"],
+  ["edge", "drive", 1, "角ばるほど歪む", "感覚の対応"],
+  ["edge", "fm", 1, "角ばるほど金属的", "感覚の対応"],
+  ["edge", "attack", -1, "角ばるほど鋭く立ち上がる", "感覚の対応"],
+  ["edge", "density", 1, "ごちゃごちゃほど音数が多い", "見立て"],
+  ["saturation", "brightness", 1, "鮮やかなほど倍音が多い", "見立て"],
+  ["contrast", "cutoff", 1, "くっきりほど音もくっきり", "見立て"],
+  ["colors", "spread", 1, "色が多いほど和音が広がる", "見立て"],
+  ["colors", "detune", 1, "色が多いほど音が重なる", "見立て"],
+  ["symmetry", "swing", -1, "対称なほど揺れない", "見立て"],
+  ["hue", "chord", 1, "色で和音を選ぶ", "見立て"],
+  ["walk", "tempo", 1, "歩くほど速い", "体の動作"],
+  // カメラを右に振ると、映像の模様は左にずれる。
+  ["head_x", "pan", -1, "振った向きに音が動く", "体の動作"],
+  ["head_y", "bend", 1, "うなずくと揺れる", "体の動作"],
+  ["still", "attack", 1, "じっと見るほどふわっと", "体の動作"],
+  ["still", "density", -1, "じっと見るほど音が減る", "体の動作"],
+  ["still", "release", 1, "じっと見るほど長く残る", "体の動作"],
+  ["motion", "detune", 1, "動くほどざわつく", "体の動作"],
+  ["motion", "breath", 1, "動くほど息が混ざる", "体の動作"],
+  ["cut", "stutter", 1, "切り替わった瞬間に震える", "体の動作"],
+  ["dark", "silence", 1, "写らないほど黙る", "レクチャー"],
+  ["sameness", "density", -1, "変わらないほど音が減る", "レクチャー"],
+  ["up_hold", "register", 1, "押すと上がる", "ボタン"],
+  ["down_hold", "register", -1, "押すと下がる", "ボタン"],
+  ["main_hold", "stutter", 1, "押すと震える", "ボタン"],
+  ["tap_tempo", "tempo", 1, "叩いた速さ", "ボタン"],
+  ["elapsed", "spread", 1, "使い続けると広がる", "見立て"]
+].map(([input, output, sign, reason, basis]) => ({ input, output, sign, reason, basis }));
+
+function findRule({ input, output }) {
+  return connectionRules.find((rule) => rule.input === input && rule.output === output);
+}
+
+// 出力は1本ずつ、同じ入力は2本まで（1つの入力に偏らないように）
+function unusedRuleOutputs(rules, links) {
+  return rules.filter(({ input, output }) => !links.some((route) => route.output === output) &&
+    links.filter((route) => route.input === input).length < 2);
+}
+
+function sensoryPresetLinks() {
+  const links = [];
+  for (const rule of connectionRules) {
+    if ((rule.basis === "感覚の対応" || rule.basis === "体の動作") &&
+        !links.some(({ output }) => output === rule.output)) {
+      links.push(link(rule.input, rule.output, rule.sign * (rule.output === "density" ? .65 : .8)));
+    }
+  }
+  return links;
+}
+
+const sensoryLinks = sensoryPresetLinks();
 const presets = {
   1: ["重力ステップシーケンサー", "白黒の格子を左から順に鳴らす。", "scan", {}, []],
   2: ["決定と偶然のつまみ", "上・下を押して読むビットを選ぶ。下位ビットほど細かな変化が鳴る。", "bits",
@@ -258,7 +318,9 @@ const presets = {
     { hollow: .1, scene_wave: .7, scene_row: 0, brightness: .12, fm: 0, attack: .22 },
     [link("hue", "hollow", .9), link("saturation", "fm", .45), link("edge", "drive", .5),
       link("light", "brightness", .85), link("motion", "detune", .85), link("still", "attack", .58),
-      link("center_y", "scene_row", 1)]]
+      link("center_y", "scene_row", 1)]],
+  12: ["感覚の対応", "明るさや体の動きに合わせて、音の高さや響き、テンポが変わる。", "scan",
+    setRuleBases({ ...defaults }, sensoryLinks), sensoryLinks]
 };
 const rules = [30, 90, 110, 184];
 const chords = [
@@ -309,6 +371,7 @@ const sceneInputs = ["hue", "saturation", "light", "contrast", "edge", "edge_dir
 const otherInputs = ["dark", "sameness", "main_hold", "up_hold", "down_hold", "tap_tempo", "clock", "elapsed", "lfo_slow", "noise"];
 const timbreOutputs = ["brightness", "hollow", "scene_wave", "scene_row", "fm", "fm_ratio", "attack",
   "release", "breath", "detune", "drive", "crush", "cutoff", "resonance"];
+const rhythmOutputs = ["tempo", "density", "subdivision", "swing", "stutter"];
 const visualInputs = [...bodyInputs, ...sceneInputs];
 const diceOutputs = Object.keys(outputNames).filter((name) => !["volume", "silence", "stutter"].includes(name));
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -323,7 +386,7 @@ function randomLink(input, taken, outputs = diceOutputs) {
   return link(input, output, amount, Math.random() < .2 ? pick(["ease", "steps"]) : "linear");
 }
 
-function randomPatch() {
+function randomBase() {
   const base = {
     ...defaults,
     tempo: between(.2, .6), density: between(.4, .9), register: between(.3, .7), spread: between(.5, 1),
@@ -337,13 +400,23 @@ function randomPatch() {
     drive: Math.random() < .5 ? 0 : between(.01, 1), crush: Math.random() < .5 ? 0 : between(.01, 1)
   };
   for (const key of Object.keys(base)) base[key] = Math.round(base[key] * 100) / 100;
+  return base;
+}
+
+function randomMode(base) {
+  const mode = pick(Object.keys(modeNames));
+  if (mode === "scan" || mode === "bytes") base.threshold = Math.min(base.threshold, .5);
+  return mode;
+}
+
+function randomPatch() {
+  const base = randomBase();
   const taken = new Set();
   const body = randomLink(pick(bodyInputs), taken, timbreOutputs);
   const links = [body, randomLink(pick(sceneInputs), taken, timbreOutputs.filter((name) => name !== body.output))];
   const extra = 1 + Math.floor(Math.random() * 3);
-  const mode = pick(Object.keys(modeNames));
+  const mode = randomMode(base);
   const limitsThreshold = mode === "scan" || mode === "bytes";
-  if (limitsThreshold) base.threshold = Math.min(base.threshold, .5);
   // 楽譜の音が消えないよう、密度の下限と走査線・バイトのしきい値の上限を保つ。
   let densityFloor = base.density;
   let thresholdCeiling = base.threshold;
@@ -365,7 +438,76 @@ function randomPatch() {
   return { v: 1, mode, base, links };
 }
 
+function randomRuleLink({ input, output, sign }) {
+  let amount = between(.6, 1);
+  if (output === "silence") amount = between(.5, .8);
+  // 密度の下限を保てるよう、音を減らすつなぎの量を抑える。
+  if (output === "density" && sign < 0) amount = between(.6, .66);
+  if (output === "scene_row" || output === "chord") amount = 1;
+  return link(input, output, sign * Math.round(amount * 100) / 100);
+}
+
+function setRuleBases(base, links) {
+  for (const { input, output, amount } of links) {
+    // register の明るさ・上下の差と、頭のずれは、入力 .5 を出力 .5 に合わせる。
+    if ((output === "register" && ["light", "sky"].includes(input)) || ["pan", "bend"].includes(output)) {
+      base[output] = Math.round((.5 - amount * .5) * 100) / 100;
+    }
+    // 画像も波形も上が0。基準値0と量1で明るさの重心の行をそのまま使う。
+    if (output === "scene_row") {
+      base.scene_row = 0;
+      base.scene_wave = Math.max(.25, base.scene_wave);
+    }
+    if (output === "chord") base.chord = 0;
+    if (output === "swing") base.swing = -amount;
+    // attack が小さいほど立ち上がりが速い。
+    if (output === "attack" && amount < 0) base.attack = Math.max(.6, base.attack);
+    if (output === "density" && amount < 0) base.density = Math.max(base.density, .34 - amount);
+  }
+  return base;
+}
+
+function randomRulePatch() {
+  const selected = [];
+  const add = (candidates) => {
+    const open = unusedRuleOutputs(candidates, selected);
+    if (open.length) selected.push(pick(open));
+  };
+  for (const matches of [
+    (rule) => rule.basis === "体の動作",
+    (rule) => sceneInputs.includes(rule.input) && rule.input !== "cut",
+    (rule) => timbreOutputs.includes(rule.output),
+    (rule) => rhythmOutputs.includes(rule.output)
+  ]) {
+    if (!selected.some(matches)) add(connectionRules.filter(matches));
+  }
+  const count = 4 + Math.floor(Math.random() * 3);
+  for (let tries = 0; selected.length < count && tries < 20; tries++) add(connectionRules);
+  const links = selected.map(randomRuleLink);
+  const base = randomBase();
+  setRuleBases(base, links);
+  return { v: 1, mode: randomMode(base), base, links };
+}
+
+function mutateRulePatch(value) {
+  const links = [...value.links];
+  const added = unusedRuleOutputs(connectionRules, links);
+  if (!links.length) return { ...value, links: [randomRuleLink(pick(added))] };
+  const index = Math.floor(Math.random() * links.length);
+  const previous = findRule(links[index]);
+  const replacements = unusedRuleOutputs(connectionRules, links.filter((_, i) => i !== index))
+    .filter((rule) => rule !== previous);
+  const operations = [() => links.splice(index, 1)];
+  if (added.length) operations.push(() => links.push(randomRuleLink(pick(added))));
+  if (replacements.length) {
+    operations.push(() => links.splice(index, 1, randomRuleLink(pick(replacements))));
+  }
+  pick(operations)();
+  return { ...value, links };
+}
+
 function mutatePatch(value) {
+  if (value.links.every(findRule)) return mutateRulePatch(value);
   const next = { ...value, base: { ...value.base }, links: value.links.map((route) => ({ ...route })) };
   const taken = new Set(next.links.map((route) => route.input + ">" + route.output));
   const roll = Math.random();
@@ -392,14 +534,18 @@ function mutatePatch(value) {
 }
 
 function describePatch(value) {
-  const parts = value.links.map(({ input, output, amount }) =>
-    inputNames[input] + "→" + outputNames[output] + (amount < 0 ? "（反転）" : ""));
+  const parts = value.links.map((route) => {
+    const { input, output, amount } = route;
+    const rule = findRule(route);
+    const detail = rule && Math.sign(amount) === rule.sign ? "（" + rule.reason + "）" : amount < 0 ? "（反転）" : "";
+    return inputNames[input] + "→" + outputNames[output] + detail;
+  });
   return modeNames[value.mode] + "：" + (parts.join("、") || "つなぎなし");
 }
 
-function rollDice(mutate = false) {
-  applyPatch(mutate ? mutatePatch(patch) : randomPatch());
-  byId("preset-description").textContent = (mutate ? "少し変えた　" : "おまかせ　") + describePatch(patch);
+function rollDice(value, label) {
+  applyPatch(value);
+  byId("preset-description").textContent = label + "　" + describePatch(patch);
 }
 
 function validatePatch(value) {
@@ -473,6 +619,14 @@ function editPatch() {
   configureChange();
 }
 
+function routeReason(route) {
+  const rule = findRule(route);
+  if (!rule) return "ルール外";
+  if (route.amount === 0) return "量が0";
+  if (Math.sign(route.amount) !== rule.sign) return "ルールと逆向き";
+  return rule.reason + "（" + rule.basis + "）";
+}
+
 function renderRoutes() {
   const container = byId("routes");
   container.replaceChildren();
@@ -481,6 +635,7 @@ function renderRoutes() {
     const row = element("div", "route");
     const endpoints = element("div", "endpoints");
     const settings = element("div", "route-settings");
+    const reason = element("p", "route-reason", routeReason(route));
     const [source, target, curve] = ["input", "output", "curve"].map((field) => {
       const select = element("select");
       const names = { input: inputNames, output: outputNames, curve: curveNames }[field];
@@ -489,6 +644,7 @@ function renderRoutes() {
       select.dataset.field = field;
       select.addEventListener("change", () => {
         route[field] = select.value;
+        reason.textContent = routeReason(route);
         editPatch();
       });
       return select;
@@ -505,6 +661,7 @@ function renderRoutes() {
     amount.addEventListener("input", () => {
       route.amount = Number(amount.value);
       label.firstChild.textContent = "量 " + formatAmount();
+      reason.textContent = routeReason(route);
       editPatch();
     });
     const remove = element("button", "", "削除");
@@ -517,7 +674,7 @@ function renderRoutes() {
       (container.querySelectorAll("select[data-field=input]")[index] ?? byId("add-route")).focus();
     });
     settings.append(label, inputField("曲線", curve), remove);
-    row.append(endpoints, settings);
+    row.append(endpoints, settings, reason);
     container.append(row);
   }
 }
@@ -651,14 +808,16 @@ byId("preset").add(new Option("手動で設定", ""));
 byId("preset").options[0].disabled = true;
 addOptions(byId("preset"), Object.fromEntries(Object.entries(presets).map(([id, [name]]) => [id, name])));
 byId("preset").addEventListener("change", (event) => applyPatch(presetPatch(event.target.value), event.target.value));
-byId("dice").addEventListener("click", () => rollDice(false));
-byId("mutate").addEventListener("click", () => rollDice(true));
+const rollRandomPatch = () => rollDice(randomPatch(), "おまかせ");
+byId("rule-dice").addEventListener("click", () => rollDice(randomRulePatch(), "ルールでおまかせ"));
+byId("dice").addEventListener("click", rollRandomPatch);
+byId("mutate").addEventListener("click", () => rollDice(mutatePatch(patch), "少し変えた"));
 // PHOTON GLASS には画面がないので、上と下の同時押しでもおまかせにする
 const heldKeys = new Set();
 for (const id of ["up", "down"]) {
   byId(id).addEventListener("pointerdown", () => {
     heldKeys.add(id);
-    if (heldKeys.size === 2) rollDice(false);
+    if (heldKeys.size === 2) rollRandomPatch();
   });
   for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
     byId(id).addEventListener(type, () => heldKeys.delete(id));

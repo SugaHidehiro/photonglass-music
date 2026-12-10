@@ -10,6 +10,7 @@ const modes = ["scan", "bits", "ca", "bytes", "arp"];
 const presets = ["1", "2", "3", "4", "5", "7", "8", "9", "10", "11"];
 const timbreOutputs = ["brightness", "hollow", "scene_wave", "scene_row", "fm", "fm_ratio", "attack",
   "release", "breath", "detune", "drive", "crush", "cutoff", "resonance"];
+const rhythmOutputs = ["tempo", "density", "subdivision", "swing", "stutter"];
 const pageOptions = { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true };
 
 function watchErrors(page, errors) {
@@ -360,6 +361,136 @@ async function checkRandomPatches(page) {
   console.log("おまかせ20回: 毎回音色へのつなぎが2本以上、発音あり");
 }
 
+const routeKey = ({ input, output }) => input + ">" + output;
+
+function checkRuleLinks(links, rules, label) {
+  assert.equal(new Set(links.map(({ output }) => output)).size, links.length, label + "の出力が重複");
+  return links.map((route) => {
+    const rule = rules.get(routeKey(route));
+    assert.ok(rule && Math.sign(route.amount) === rule.sign, label + "にルール外か逆向きのつなぎ " + routeKey(route));
+    const amount = Math.abs(route.amount);
+    const [min, max] = route.output === "silence" ? [.5, .8] : [.6, 1];
+    assert.ok(amount >= min && amount <= max, label + "の量が範囲外 " + routeKey(route));
+    return rule;
+  });
+}
+
+async function checkRulePatches(page, errors) {
+  const table = await page.evaluate(() => connectionRules);
+  const rules = new Map(table.map((rule) => [routeKey(rule), rule]));
+  assert.equal(rules.size, 30);
+  const dice = page.getByRole("button", { name: "ルールでおまかせ", exact: true });
+  assert.match(await dice.getAttribute("class"), /\bprimary\b/);
+  for (let i = 0; i < 30; i++) {
+    const label = "ルールでおまかせ " + (i + 1);
+    await dice.click();
+    const { links, mode, index } = await page.evaluate(() => ({ ...patch, index: window.notes.length }));
+    const selected = checkRuleLinks(links, rules, label);
+    assert.ok(links.length >= 4 && links.length <= 6, label + "の本数が範囲外");
+    assert.ok(selected.some(({ basis }) => basis === "体の動作"), label + "に体の動作なし");
+    assert.ok(links.some(({ output }) => timbreOutputs.includes(output)), label + "に音色なし");
+    assert.ok(links.some(({ output }) => rhythmOutputs.includes(output)), label + "にリズムなし");
+    const note = await page.waitForFunction(({ index, mode }) =>
+      window.notes.slice(index).find((note) => note.mode === mode && note.time <= audio.currentTime),
+      { index, mode }, { timeout: 7000 });
+    checkNotes([await note.jsonValue()], label);
+    await note.dispose();
+    assert.deepEqual(errors, []);
+  }
+  console.log("ルールでおまかせ30回: 毎回4〜6本、符号一致、出力重複なし、体の動作・音色・リズムあり、発音あり、エラー0件");
+
+  const mutate = page.getByRole("button", { name: "少し変える", exact: true });
+  let previous = await page.evaluate(() => patch);
+  for (let i = 0; i < 10; i++) {
+    await mutate.click();
+    const current = await page.evaluate(() => patch);
+    const label = "少し変える " + (i + 1);
+    checkRuleLinks(current.links, rules, label);
+    const removed = previous.links.filter((route) => !current.links.some((next) => routeKey(next) === routeKey(route)));
+    const added = current.links.filter((route) => !previous.links.some((prior) => routeKey(prior) === routeKey(route)));
+    assert.ok(removed.length <= 1 && added.length <= 1 && removed.length + added.length > 0, label + "で1本の変更になっていません");
+    assert.deepEqual(current.links.filter((route) => !added.includes(route)),
+      previous.links.filter((route) => !removed.includes(route)));
+    assert.deepEqual(current.base, previous.base);
+    assert.equal(current.mode, previous.mode);
+    previous = current;
+  }
+  console.log("少し変える10回: 毎回ルール内で1本を差し替え・追加・削除");
+
+  await page.locator("#preset").selectOption({ label: "感覚の対応" });
+  const { links } = await page.evaluate(() => patch);
+  const expected = new Map();
+  for (const rule of table) {
+    if (["感覚の対応", "体の動作"].includes(rule.basis) && !expected.has(rule.output)) expected.set(rule.output, rule);
+  }
+  assert.deepEqual(checkRuleLinks(links, rules, "感覚の対応"), [...expected.values()]);
+  checkNotes(await playFor(page, 3000), "感覚の対応");
+  console.log("プリセット 感覚の対応: 表の順で採用、出力重複なし、発音あり");
+
+  const first = page.locator("#routes .route").first();
+  const reason = first.locator(".route-reason");
+  assert.equal(await reason.textContent(), "明るいほど高い（感覚の対応）");
+  await mutate.click();
+  // 説明行には、差し替え・追加・削除のあとに残ったルールすべての理由が出る。
+  const description = await page.locator("#preset-description").textContent();
+  for (const route of await page.evaluate(() => patch.links)) {
+    assert.ok(description.includes("（" + rules.get(routeKey(route)).reason + "）"));
+  }
+  await page.locator("#preset").selectOption({ label: "感覚の対応" });
+  await setRange(first.locator('[data-field="amount"]'), -.8);
+  assert.equal(await reason.textContent(), "ルールと逆向き");
+  await first.locator('[data-field="output"]').selectOption("volume");
+  assert.equal(await reason.textContent(), "ルール外");
+  assert.deepEqual(errors, []);
+  console.log("根拠の表示: 理由と根拠、説明行の理由、逆向き、ルール外を確認");
+}
+
+async function checkRuleDirections(browser, url, errors) {
+  const page = await browser.newPage(pageOptions);
+  try {
+    watchErrors(page, errors);
+    await page.goto(url.href);
+    const { light, top, bottom } = await page.evaluate(() => {
+      const probe = (...pairs) => {
+        const links = pairs.map(([input, output]) => randomRuleLink(findRule({ input, output })));
+        applyPatch({ v: 1, mode: "scan", base: setRuleBases({ ...defaults }, links), links });
+      };
+      startedAt = 0;
+      probe(["light", "register"]);
+      const light = Array.from({ length: 19 }, (_, i) => {
+        analyze(i * 500, .5);
+        recalculate();
+        return { luminance: 1 - inputs.dark, input: inputs.light, register: effective.register };
+      });
+      probe(["sky", "register"], ["center_y", "scene_row"]);
+      const sampleBand = (row) => {
+        drawDemo = () => {
+          ctx.fillStyle = "#222";
+          ctx.fillRect(0, 0, width, height);
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, row, width, height / 4);
+        };
+        analyze((100 + row) * 100, .5);
+        recalculate();
+        return { sky: inputs.sky, center: inputs.center_y, register: effective.register, row: effective.scene_row };
+      };
+      return { light, top: sampleBand(0), bottom: sampleBand(height * 3 / 4) };
+    });
+    const covariance = (field) => {
+      const mean = light.reduce((sum, sample) => sum + sample[field], 0) / light.length;
+      return light.reduce((sum, sample) => sum + (sample[field] - mean) * sample.register, 0) / light.length;
+    };
+    assert.ok(covariance("luminance") > 0 && covariance("input") > 0, "明るさと実効音域の相関が正ではありません");
+    assert.ok(top.sky > .5 && bottom.sky < .5 && top.register > bottom.register, "上が明るい映像で音域が上がりません");
+    assert.ok(top.center < .5 && bottom.center > .5 && top.row < bottom.row, "波形を取る行が明るさの重心と逆向きです");
+    assert.deepEqual([top.row, bottom.row], [top.center, bottom.center]);
+    assert.deepEqual(errors, []);
+    console.log("ルールの向き: デモ映像の明るさと音域は正相関、上が明るいと音域上昇、波形を取る行は明るさの重心と一致");
+  } finally {
+    await page.close();
+  }
+}
+
 async function check() {
   const browser = await playwright[process.env.PLAYWRIGHT_BROWSER || "webkit"].launch();
   try {
@@ -408,6 +539,8 @@ async function check() {
     await checkTimbreRouting(page);
     await checkSceneWave(page);
     await checkRandomPatches(page);
+    await checkRulePatches(page, errors);
+    await checkRuleDirections(browser, url, errors);
     assert.deepEqual(errors, []);
     console.log("楽譜の5方式: 全方式で発音、コンソールエラー0件");
   } finally {
