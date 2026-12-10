@@ -7,10 +7,8 @@ const playwright = require("playwright");
 
 const chords = { C: [0, 4, 7], F: [0, 5, 9], Am: [0, 4, 9], G: [2, 7, 11] };
 const modes = ["scan", "bits", "ca", "bytes", "arp"];
-const presets = ["1", "2", "3", "4", "5", "7", "8", "9", "10", "11"];
 const timbreOutputs = ["brightness", "hollow", "scene_wave", "scene_row", "fm", "fm_ratio", "attack",
   "release", "breath", "detune", "drive", "crush", "cutoff", "resonance"];
-const rhythmOutputs = ["tempo", "density", "subdivision", "swing", "stutter", "legato"];
 const pageOptions = { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true };
 
 function watchErrors(page, errors) {
@@ -103,7 +101,7 @@ async function checkTimbreEndpoints(page) {
     const probes = window.probes = [];
     const createGain = audio.createGain.bind(audio);
     const makeProbe = (output, value) => {
-      const probe = presetPatch("1");
+      const probe = { v: 1, mode: "scan", swing: 1, base: { ...defaults }, links: [] };
       if (output === "scene_row") probe.base.scene_wave = 1;
       if (output === "hollow") probe.base.brightness = 1;
       if (output === "fm_ratio") probe.base.fm = 1;
@@ -163,9 +161,9 @@ async function checkTimbreEndpoints(page) {
     assert.notDeepEqual(settings[output][0].wave.real, settings[output][1].wave.real, output);
   }
   const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < .00001, actual + " ≠ " + expected);
-  settings.fm.forEach(({ fm }, i) => near(fm, [0, 8][i]));
+  settings.fm.forEach(({ fm }, i) => near(fm, [0, 20][i]));
   settings.fm_ratio.forEach(({ ratio }, i) => near(ratio, [.5, 7][i]));
-  settings.attack.forEach(({ attack }, i) => near(attack, [.002, .8][i]));
+  settings.attack.forEach(({ attack }, i) => near(attack, [.001, 3][i]));
   settings.release.forEach(({ release }, i) => near(release, [.06, 3][i]));
   assert.deepEqual(settings.breath.map((setting) => setting.breath), [false, true]);
   assert.deepEqual(settings.detune.map((setting) => setting.offsets), [[0], [0, -25, 25]]);
@@ -184,7 +182,12 @@ async function setRange(control, value) {
   assert.equal(Number(await control.inputValue()), value);
 }
 
+async function resetRouting(page) {
+  await page.evaluate(() => applyPatch({ v: 1, mode: "scan", swing: 1, base: { ...defaults }, links: [] }));
+}
+
 async function checkRouting(page) {
+  await resetRouting(page);
   await page.getByRole("button", { name: "＋つなぐ", exact: true }).click();
   const route = page.locator("#routes .route").last();
   await route.locator('[data-field="input"]').selectOption("light");
@@ -215,18 +218,22 @@ async function checkRouting(page) {
 }
 
 async function checkShare(browser, page, errors) {
+  await setRange(page.getByRole("slider", { name: "振れ幅", exact: true }), 2.4);
   await page.getByRole("button", { name: "URLをコピー", exact: true }).click();
   const url = await page.locator("#share-url").inputValue();
   assert.match(new URL(url).hash, /^#p=[A-Za-z0-9_-]+$/);
   const expected = await page.evaluate(() => patch);
   const payload = Buffer.from(new URL(url).hash.slice(3), "base64url").toString("utf8");
   assert.deepEqual(JSON.parse(payload), expected);
+  assert.equal(expected.swing, 2.4);
 
   const restored = await browser.newPage(pageOptions);
   watchErrors(restored, errors);
   try {
     await restored.goto(url);
     assert.deepEqual(await restored.evaluate(() => patch), expected);
+    const swing = restored.getByRole("slider", { name: "振れ幅", exact: true });
+    assert.equal(Number(await swing.inputValue()), 2.4);
     const route = restored.locator("#routes .route").last();
     assert.equal(await route.locator('[data-field="input"]').inputValue(), "light");
     assert.equal(await route.locator('[data-field="output"]').inputValue(), "cutoff");
@@ -235,14 +242,17 @@ async function checkShare(browser, page, errors) {
     legacy.hash = "p=" + Buffer.from(JSON.stringify({ v: 1, mode: "scan", base: { timbre: 1, note_length: .4 },
       links: [{ input: "hue", output: "timbre", amount: -.5, curve: "linear" }] })).toString("base64url");
     await restored.goto(legacy.href);
+    await restored.waitForFunction(() => patch.swing === 2 && patch.links.length === 1);
     const old = await restored.evaluate(() => patch);
+    assert.equal(old.swing, 2);
+    assert.equal(Number(await swing.inputValue()), 2);
     assert.equal(old.base.scene_wave, 1);
     assert.equal(old.base.note_length, .4);
-    assert.equal(old.links[0].output, "timbre");
+    assert.deepEqual(old.links, [{ input: "hue", output: "timbre", amount: -.5, curve: "linear" }]);
   } finally {
     await restored.close();
   }
-  console.log("共有URL: つなぎ・基準値・楽譜の作り方が別ページで復元、旧形式も読み込み");
+  console.log("共有URL: つなぎ・基準値・楽譜の作り方・振れ幅を復元、旧形式の振れ幅は2");
 }
 
 async function checkMuted(page, label) {
@@ -257,10 +267,11 @@ async function checkSave(page) {
   await name.fill("歩きながら");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   assert.equal(await page.locator("#saved").inputValue(), "歩きながら");
-  await page.locator("#preset").selectOption("1");
+  await resetRouting(page);
   await page.getByRole("button", { name: "開く", exact: true }).click();
   assert.deepEqual(await page.evaluate(() => patch), expected);
-  console.log("名前を付けて保存し、別の設定から開き直せる");
+  assert.equal(Number(await page.getByRole("slider", { name: "振れ幅", exact: true }).inputValue()), expected.swing);
+  console.log("名前を付けて保存し、振れ幅を含む設定を開き直せる");
 }
 
 async function checkControls(page) {
@@ -288,7 +299,7 @@ async function checkControls(page) {
 }
 
 async function checkTimbreRouting(page) {
-  await page.locator("#preset").selectOption("1");
+  await resetRouting(page);
   await page.locator("#mode").selectOption("arp");
   await page.getByRole("button", { name: "＋つなぐ", exact: true }).click();
   const route = page.locator("#routes .route").last();
@@ -312,7 +323,7 @@ async function checkTimbreRouting(page) {
 }
 
 async function checkSceneWave(page) {
-  await page.locator("#preset").selectOption("1");
+  await resetRouting(page);
   await page.locator("#mode").selectOption("arp");
   await setRange(page.locator("#base-scene_wave"), 1);
   const shutter = page.getByRole("button", { name: "シャッター", exact: true });
@@ -345,104 +356,45 @@ async function checkSceneWave(page) {
   console.log("景色の波形: 固定中は選んだ行に追従、ライブ復帰後はデモ映像に応じて係数が更新");
 }
 
-async function checkRandomPatches(page) {
-  const dice = page.getByRole("button", { name: "おまかせ", exact: true });
-  for (let i = 0; i < 20; i++) {
-    await dice.click();
-    const { links, mode, start } = await page.evaluate(() => ({ ...patch, start: window.notes.length }));
-    const routes = links.filter(({ output }) => timbreOutputs.includes(output));
-    assert.ok(routes.length >= 2, "おまかせ " + (i + 1) + " の音色へのつなぎが2本未満です。");
-    const firstNewNote = await page.waitForFunction(({ index, mode }) =>
-      window.notes.slice(index).find((note) => note.mode === mode && note.time <= audio.currentTime),
-      { index: start, mode }, { timeout: 7000 });
-    checkNotes([await firstNewNote.jsonValue()], "おまかせ " + (i + 1));
-    await firstNewNote.dispose();
+async function checkSensoryPreset(page) {
+  const preset = page.locator("#preset");
+  assert.deepEqual(await preset.locator("option").allTextContents(), ["感覚の対応"]);
+  assert.equal(await preset.inputValue(), "12");
+  for (const name of ["ルールでおまかせ", "おまかせ", "少し変える"]) {
+    assert.equal(await page.getByRole("button", { name, exact: true, includeHidden: true }).count(), 0);
   }
-  console.log("おまかせ20回: 毎回音色へのつなぎが2本以上、発音あり");
-}
 
-const routeKey = ({ input, output }) => input + ">" + output;
-
-function checkRuleLinks(links, rules, label) {
-  assert.equal(new Set(links.map(({ output }) => output)).size, links.length, label + "の出力が重複");
-  return links.map((route) => {
-    const rule = rules.get(routeKey(route));
-    assert.ok(rule && Math.sign(route.amount) === rule.sign, label + "にルール外か逆向きのつなぎ " + routeKey(route));
-    const amount = Math.abs(route.amount);
-    const [min, max] = route.output === "silence" ? [.5, .8] : [.6, 1];
-    assert.ok(amount >= min && amount <= max, label + "の量が範囲外 " + routeKey(route));
-    return rule;
-  });
-}
-
-async function checkRulePatches(page, errors) {
-  const table = await page.evaluate(() => connectionRules);
-  const rules = new Map(table.map((rule) => [routeKey(rule), rule]));
-  assert.equal(rules.size, 31);
-  const dice = page.getByRole("button", { name: "ルールでおまかせ", exact: true });
-  assert.match(await dice.getAttribute("class"), /\bprimary\b/);
-  for (let i = 0; i < 30; i++) {
-    const label = "ルールでおまかせ " + (i + 1);
-    await dice.click();
-    const { links, mode, index } = await page.evaluate(() => ({ ...patch, index: window.notes.length }));
-    const selected = checkRuleLinks(links, rules, label);
-    assert.ok(links.length >= 4 && links.length <= 6, label + "の本数が範囲外");
-    assert.ok(selected.some(({ basis }) => basis === "体の動作"), label + "に体の動作なし");
-    assert.ok(links.some(({ output }) => timbreOutputs.includes(output)), label + "に音色なし");
-    assert.ok(links.some(({ output }) => rhythmOutputs.includes(output)), label + "にリズムなし");
-    const note = await page.waitForFunction(({ index, mode }) =>
-      window.notes.slice(index).find((note) => note.mode === mode && note.time <= audio.currentTime),
-      { index, mode }, { timeout: 7000 });
-    checkNotes([await note.jsonValue()], label);
-    await note.dispose();
-    assert.deepEqual(errors, []);
-  }
-  console.log("ルールでおまかせ30回: 毎回4〜6本、符号一致、出力重複なし、体の動作・音色・リズムあり、発音あり、エラー0件");
-
-  const mutate = page.getByRole("button", { name: "少し変える", exact: true });
-  let previous = await page.evaluate(() => patch);
-  for (let i = 0; i < 10; i++) {
-    await mutate.click();
-    const current = await page.evaluate(() => patch);
-    const label = "少し変える " + (i + 1);
-    checkRuleLinks(current.links, rules, label);
-    const removed = previous.links.filter((route) => !current.links.some((next) => routeKey(next) === routeKey(route)));
-    const added = current.links.filter((route) => !previous.links.some((prior) => routeKey(prior) === routeKey(route)));
-    assert.ok(removed.length <= 1 && added.length <= 1 && removed.length + added.length > 0, label + "で1本の変更になっていません");
-    assert.deepEqual(current.links.filter((route) => !added.includes(route)),
-      previous.links.filter((route) => !removed.includes(route)));
-    assert.deepEqual(current.base, previous.base);
-    assert.equal(current.mode, previous.mode);
-    previous = current;
-  }
-  console.log("少し変える10回: 毎回ルール内で1本を差し替え・追加・削除");
-
-  await page.locator("#preset").selectOption({ label: "感覚の対応" });
-  const { links } = await page.evaluate(() => patch);
+  const { rules, links } = await page.evaluate(() => ({ rules: connectionRules, links: patch.links }));
   const expected = new Map();
-  for (const rule of table) {
-    if (["感覚の対応", "体の動作"].includes(rule.basis) && !expected.has(rule.output)) expected.set(rule.output, rule);
+  for (const { input, output, sign, basis } of rules) {
+    if (["感覚の対応", "体の動作"].includes(basis) && !expected.has(output)) {
+      expected.set(output, { input, output, amount: sign, curve: "linear" });
+    }
   }
-  assert.deepEqual(checkRuleLinks(links, rules, "感覚の対応"), [...expected.values()]);
-  checkNotes(await playFor(page, 3000), "感覚の対応");
-  console.log("プリセット 感覚の対応: 表の順で採用、出力重複なし、発音あり");
+  assert.deepEqual(links, [...expected.values()]);
+
+  const swing = page.getByRole("slider", { name: "振れ幅", exact: true });
+  assert.equal(Number(await swing.inputValue()), 2);
+  await page.evaluate(() => { inputs.light = .8; });
+  await setRange(swing, 1);
+  const narrow = await page.evaluate(() => effective.register);
+  assert.equal(narrow, .8);
+  await setRange(swing, 2);
+  const wide = await page.evaluate(() => effective.register);
+  assert.ok(wide > narrow);
+  assert.equal(wide, 1);
+  assert.equal(await page.evaluate(() => effective.volume), .76);
 
   const first = page.locator("#routes .route").first();
   const reason = first.locator(".route-reason");
   assert.equal(await reason.textContent(), "明るいほど高い（感覚の対応）");
-  await mutate.click();
-  // 説明行には、差し替え・追加・削除のあとに残ったルールすべての理由が出る。
-  const description = await page.locator("#preset-description").textContent();
-  for (const route of await page.evaluate(() => patch.links)) {
-    assert.ok(description.includes("（" + rules.get(routeKey(route)).reason + "）"));
-  }
-  await page.locator("#preset").selectOption({ label: "感覚の対応" });
   await setRange(first.locator('[data-field="amount"]'), -.8);
   assert.equal(await reason.textContent(), "ルールと逆向き");
   await first.locator('[data-field="output"]').selectOption("volume");
   assert.equal(await reason.textContent(), "ルール外");
-  assert.deepEqual(errors, []);
-  console.log("根拠の表示: 理由と根拠、説明行の理由、逆向き、ルール外を確認");
+  await preset.selectOption("12");
+  assert.deepEqual(await page.evaluate(() => patch.links), links);
+  console.log("感覚の対応のみ、おまかせ系ボタンなし、明るさ0.8で振れ幅1から2にすると音域0.8から1");
 }
 
 async function checkRuleDirections(browser, url, errors) {
@@ -452,8 +404,8 @@ async function checkRuleDirections(browser, url, errors) {
     await page.goto(url.href);
     const { light, top, bottom } = await page.evaluate(() => {
       const probe = (...pairs) => {
-        const links = pairs.map(([input, output]) => randomRuleLink(findRule({ input, output })));
-        applyPatch({ v: 1, mode: "scan", base: setRuleBases({ ...defaults }, links), links });
+        const links = pairs.map(([input, output]) => link(input, output, findRule({ input, output }).sign));
+        applyPatch({ v: 1, mode: "scan", swing: 1, base: setRuleBases({ ...defaults }, links), links });
       };
       startedAt = 0;
       probe(["light", "register"]);
@@ -500,17 +452,13 @@ async function check() {
     const url = pathToFileURL(path.join(__dirname, "patch.html"));
     url.searchParams.set("demo", "1");
     await page.goto(url.href);
+    await checkSensoryPreset(page);
     await watchOscillators(page);
     await page.getByRole("button", { name: "はじめる", exact: true }).tap();
     await page.waitForFunction(() => audio?.state === "running" && window.notes.length > 0);
 
-    for (const id of presets) {
-      await page.locator("#preset").selectOption(id);
-      const notes = await playFor(page, 3000);
-      checkNotes(notes, "プリセット " + id);
-      assert.deepEqual(errors, []);
-      console.log("プリセット " + (id === "11" ? "景色の音色" : id) + ": " + notes.length + "音、和音内、エラー0件");
-    }
+    checkNotes(await playFor(page, 3000), "感覚の対応");
+    console.log("感覚の対応で発音");
 
     await checkRouting(page);
     await checkShare(browser, page, errors);
@@ -528,7 +476,7 @@ async function check() {
     await page.getByRole("button", { name: "サブ", exact: true }).tap();
     console.log("沈黙最大・サブ停止: 発音0、出力ゲイン0");
 
-    await page.locator("#preset").selectOption("1");
+    await resetRouting(page);
     for (const mode of modes) {
       await page.locator("#mode").selectOption(mode);
       const notes = (await playFor(page, 3000)).filter((note) => note.mode === mode);
@@ -538,8 +486,6 @@ async function check() {
     await checkTimbreEndpoints(page);
     await checkTimbreRouting(page);
     await checkSceneWave(page);
-    await checkRandomPatches(page);
-    await checkRulePatches(page, errors);
     await checkRuleDirections(browser, url, errors);
     assert.deepEqual(errors, []);
     console.log("楽譜の5方式: 全方式で発音、コンソールエラー0件");
