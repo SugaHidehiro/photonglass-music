@@ -478,6 +478,24 @@ async function check() {
     checkNotes(await playFor(page, 3000), "感覚の対応");
     console.log("感覚の対応で発音");
 
+    assert.equal(await page.locator("#freeze").isChecked(), true);
+    const hold = await page.evaluate(() => {
+      const now = audio.currentTime;
+      const saved = lastSounding;
+      lastSounding = [60, 64];
+      startHolds(now);
+      const started = holds.map((voice) => voice.end - now);
+      const voicesHeld = holds;
+      releaseHolds(now);
+      lastSounding = saved;
+      return { started, released: voicesHeld.map((voice) => voice.end - now), left: holds.length };
+    });
+    assert.deepEqual(hold.started.map((value) => value > 100), [true, true], "止まったときの音が伸びません");
+    assert.ok(hold.released.every((value) => value < 1) && hold.left === 0, "動いたときに伸ばした音が消えません");
+    console.log("止まると拍も止まる: 止まった列の音を伸ばし、動くと消える");
+    // デモ映像は時々止まるので、以降の発音の検査では止めない。
+    await page.locator("#freeze").uncheck();
+
     await checkRouting(page);
     await checkShare(browser, page, errors);
     await checkSave(page);
