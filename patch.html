@@ -1,0 +1,1363 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PHOTON GLASS｜パッチベイ</title>
+<style>
+  :root {
+    color-scheme: light;
+    font: 100%/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+    color: #191c36;
+    background: #fff;
+    --signal: #343a98;
+    --muted: #51556c;
+    --line: #d6d9e7;
+    --surface: #f3f4fb;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; }
+  main, .keys { max-width: 800px; margin-inline: auto; padding-inline: 16px; }
+  main { padding-bottom: 136px; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(1.9rem, 7vw, 2.65rem); line-height: 1.15; }
+  h2, summary { font-size: 1.25rem; font-weight: 700; }
+  button, select, input, a, summary { min-height: 44px; }
+  button, select, input { font: inherit; color: inherit; }
+  button, select, input[type=text], input[readonly] {
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    padding: 7px 10px;
+  }
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-inline-end: 29px;
+    background:
+      linear-gradient(45deg, transparent 49%, var(--signal) 50%) right 15px center / 5px 5px no-repeat,
+      linear-gradient(-45deg, transparent 49%, var(--signal) 50%) right 10px center / 5px 5px no-repeat,
+      #fff;
+  }
+  button { font-weight: 650; cursor: pointer; touch-action: manipulation; }
+  button:disabled { opacity: .56; cursor: default; }
+  :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+  a { display: inline-flex; align-items: center; color: var(--signal); text-underline-offset: .22em; }
+  input[type=range] { width: 100%; min-width: 0; margin: 0; accent-color: var(--signal); }
+  .primary, .keys [aria-pressed=true] { background: var(--signal); color: #fff; border-color: var(--signal); }
+  .top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0 20px; padding: 6px 0 14px; }
+  .top p { color: var(--signal); font-weight: 700; letter-spacing: .06em; }
+  .top nav, .section-title, .share-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+  .section-title { justify-content: space-between; }
+  .stage, .panel { border-top: 1px solid var(--line); padding-block: 14px; }
+  .monitor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); align-items: stretch; gap: 8px; }
+  .preview { position: relative; background: var(--surface); border-radius: 6px; overflow: hidden; }
+  .preview video, .preview canvas { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+  #score { display: grid; grid-template: repeat(8, 1fr) / repeat(16, 1fr); gap: 2px; height: clamp(84px, 20vw, 145px); }
+  .cell { background: var(--surface); border-radius: 2px; }
+  .cell:nth-child(4n) { border-right: 1px solid #acb1d7; }
+  .cell.active { background: #555cb5; }
+  .cell.playhead { background: #a2e6de; }
+  .cell.active.playhead { background: #006c63; }
+  .readout { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: 8px; color: var(--muted); }
+  #key { color: var(--signal); font-weight: 700; }
+  #tempo-display, .value, .amount-value { font-variant-numeric: tabular-nums; }
+  #start { width: 100%; margin-top: 10px; }
+  #error { color: #9e272c; }
+  #status, #preset-description, #audio-state { color: var(--muted); }
+  .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  label.field { display: grid; gap: 4px; min-width: 0; }
+  label.field > span { font-weight: 650; }
+  .route { background: var(--surface); border-inline-start: 3px solid var(--signal); border-radius: 6px; padding: 8px; margin-top: 8px; }
+  .endpoints { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
+  .arrow { color: var(--signal); }
+  .route-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 142px) auto; align-items: end; gap: 6px; margin-top: 6px; }
+  .amount-value { white-space: nowrap; }
+  .empty { color: var(--muted); margin-top: 6px; }
+  summary { cursor: pointer; padding-block: 9px; }
+  .meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 0 16px; }
+  .meter-row { border-bottom: 1px solid var(--line); padding: 4px 0; }
+  .input-meter { width: 100%; text-align: left; border: 0; min-height: 48px; }
+  .input-meter:hover { background: var(--surface); }
+  .meter-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .track { display: block; background: var(--surface); height: 7px; border-radius: 4px; overflow: hidden; }
+  .track span { display: block; background: #6169bf; height: 100%; transform-origin: left; transform: scaleX(0); }
+  .value { color: var(--muted); }
+  .share-actions { margin-top: 8px; }
+  .share-actions input, .share-actions select { flex: 1; min-width: min(100%, 160px); }
+  #share-url { width: 100%; margin-top: 8px; }
+  .dock { position: fixed; z-index: 1; inset: auto 0 0; border-top: 1px solid var(--line); background: #fff; padding-bottom: env(safe-area-inset-bottom); }
+  .keys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding-block: 8px; }
+  .keys button { grid-column: span 2; min-height: 48px; padding-inline: 2px; }
+  .keys button:nth-child(n+4) { grid-column: span 3; }
+  .press { touch-action: none; user-select: none; -webkit-user-select: none; }
+  @media (max-width: 359px) {
+    .settings { grid-template-columns: minmax(0, 1fr); }
+    .route-settings { grid-template-columns: minmax(0, 1fr) minmax(0, 108px) auto; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div><p>PHOTON GLASS</p><h1>パッチベイ</h1></div>
+    <nav aria-label="関連ページ"><a href="index.html">景色の音</a><a href="lab.html">実験室</a></nav>
+  </header>
+
+  <section class="stage" aria-label="演奏">
+    <div class="monitor">
+      <div class="preview">
+        <video id="camera" muted autoplay playsinline aria-label="カメラ映像" hidden></video>
+        <canvas id="frame" width="64" height="48" role="img" aria-label="デモ映像" hidden></canvas>
+      </div>
+      <div id="score" role="img" aria-label="16ステップ、構成音8段の楽譜"></div>
+    </div>
+    <div class="readout">
+      <span id="score-source" role="status">ライブ</span>
+      <span id="key" aria-label="いまの和音">—</span>
+      <span id="tempo-display" aria-label="テンポ"></span>
+    </div>
+    <button id="start" class="primary" type="button">はじめる</button>
+    <p id="audio-state" role="status" hidden></p>
+    <p id="error" role="alert" hidden></p>
+  </section>
+
+  <section class="panel" aria-label="プリセットと楽譜">
+    <div class="settings">
+      <label class="field"><span>プリセット</span><select id="preset" aria-describedby="preset-description"></select></label>
+      <label class="field"><span>楽譜の作り方</span><select id="mode"></select></label>
+    </div>
+    <p id="preset-description"></p>
+    <p id="knob"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="routes-title">
+    <div class="section-title">
+      <h2 id="routes-title">つなぎ</h2>
+      <button id="add-route" type="button">＋つなぐ</button>
+    </div>
+    <div id="routes"></div>
+  </section>
+
+  <details class="panel" id="inputs">
+    <summary>入力</summary>
+    <div class="meters" id="input-values"></div>
+  </details>
+  <details class="panel" id="outputs">
+    <summary>出力</summary>
+    <div class="meters" id="output-values"></div>
+  </details>
+
+  <section class="panel" aria-labelledby="share-title">
+    <h2 id="share-title">共有と保存</h2>
+    <div class="share-actions"><button id="copy-url" type="button">URLをコピー</button></div>
+    <input id="share-url" aria-label="共有URL" readonly hidden>
+    <form id="save-form" class="share-actions">
+      <input id="save-name" type="text" aria-label="保存名" placeholder="保存名" required>
+      <button type="submit">保存</button>
+    </form>
+    <div class="share-actions">
+      <select id="saved" aria-label="保存したつなぎ方"></select>
+      <button id="load" type="button" disabled>開く</button>
+    </div>
+    <p id="status" role="status"></p>
+  </section>
+</main>
+
+<nav class="dock" aria-label="PHOTON GLASSの5ボタン">
+  <div class="keys">
+    <button id="up" class="press" type="button" aria-pressed="false">上</button>
+    <button id="shutter" class="primary press" type="button" aria-describedby="score-source" disabled>シャッター</button>
+    <button id="down" class="press" type="button" aria-pressed="false">下</button>
+    <button id="main" class="press" type="button" aria-pressed="false">メイン</button>
+    <button id="pause" type="button" aria-label="サブ" disabled>サブ<span id="pause-action">：停止</span></button>
+  </div>
+</nav>
+<script>
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const demo = new URLSearchParams(location.search).get("demo") === "1";
+const video = byId("camera");
+const canvas = byId("frame");
+const ctx = canvas.getContext("2d", { willReadFrequently: true });
+const { width, height } = canvas;
+const steps = 16;
+const degrees = 8;
+const rawCanvas = document.createElement("canvas");
+rawCanvas.width = steps;
+rawCanvas.height = degrees;
+const rawContext = rawCanvas.getContext("2d", { willReadFrequently: true });
+rawContext.imageSmoothingEnabled = false;
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const wrap = (value, period) => ((value % period) + period) % period;
+const angleBetween = (from, to) => wrap(to - from + 180, 360) - 180;
+const ease = (from, to, amount) => from + amount * (to - from);
+const luminance = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+const unit = (value) => clamp(value, 0, 1);
+const bucket = (value, count) => Math.min(count - 1, Math.floor(value * count));
+const inputNames = {
+  hue: "色相", saturation: "彩度", light: "明るさ", contrast: "コントラスト", edge: "エッジの量",
+  edge_dir: "エッジの向き", center_x: "明るさの重心・左右", center_y: "明るさの重心・上下",
+  sky: "上下の差", symmetry: "左右の対称性", colors: "色の数",
+  motion: "動き", head_x: "首振り", head_y: "うなずき", walk: "歩調", still: "静止の長さ",
+  cut: "景色の切り替わり", dark: "写らなさ", sameness: "変わらなさ",
+  main_hold: "メインの長押し", up_hold: "上の長押し", down_hold: "下の長押し", tap_tempo: "タップテンポ",
+  clock: "時刻", elapsed: "起動からの時間", lfo_slow: "ゆっくり揺れる波", noise: "毎拍の乱数"
+};
+const outputNames = {
+  tempo: "テンポ", density: "音の密度", register: "音域", spread: "音の広がり", chord: "和音",
+  swing: "スウィング", subdivision: "細かさ", note_length: "音の長さ", timbre: "音色",
+  cutoff: "フィルター", resonance: "レゾナンス", reverb: "残響", delay: "ディレイ", pan: "左右",
+  volume: "音量", drone: "持続音", chance: "偶然", bend: "音程の揺れ", stutter: "スタッター",
+  loop_b: "2つ目のループ", silence: "沈黙", threshold: "モードのつまみ"
+};
+const defaults = {
+  tempo: .36, density: .72, register: .48, spread: .8, chord: 0,
+  swing: .12, subdivision: .5, note_length: .34, timbre: .4,
+  cutoff: .66, resonance: .08, reverb: .17, delay: 0, pan: .5,
+  volume: .76, drone: 0, chance: 0, bend: .5, stutter: 0, loop_b: 0, silence: 0, threshold: .5
+};
+const modeNames = {
+  scan: "走査線", bits: "ビットプレーン", ca: "セル・オートマトン", bytes: "生のバイト", arp: "アルペジオ"
+};
+const curveNames = { linear: "直線", ease: "ゆっくり立ち上がる", steps: "段階" };
+const curves = { linear: (x) => x, ease: (x) => x * x, steps: (x) => Math.round(x * 4) / 4 };
+const link = (input, output, amount, curve = "linear") => ({ input, output, amount, curve });
+const presets = {
+  1: ["重力ステップシーケンサー", "白黒の格子を左から順に鳴らす。", "scan", {}, []],
+  2: ["決定と偶然のつまみ", "上・下を押して読むビットを選ぶ。下位ビットほど細かな変化が鳴る。", "bits",
+    { threshold: .9 }, [link("up_hold", "threshold", .9), link("down_hold", "threshold", -.9)]],
+  3: ["景色の声", "映像の中央の一行から波形を作る。", "scan",
+    { timbre: 1 }, [link("hue", "chord", 1)]],
+  4: ["歩く楽器", "歩調でテンポが変わり、首振りで左右に動き、うなずきで音程が揺れる。", "scan",
+    { tempo: .1, pan: 0, bend: 0 }, [link("walk", "tempo", .7), link("head_x", "pan", 1), link("head_y", "bend", 1)]],
+  5: ["見つめると澄む", "じっと見るほど音数が減り、音が伸びる。", "scan",
+    { density: .83 }, [link("still", "density", -.66), link("still", "note_length", .65)]],
+  7: ["ずれていく2つのループ", "シャッターで取り直すと、直前の楽譜が別の長さで重なる。", "scan",
+    { loop_b: .65, density: .62, subdivision: .5 }, []],
+  8: ["沈黙の楽譜", "暗さと景色の変わらない時間に応じて、音が消えていく。", "scan",
+    {}, [link("dark", "silence", .7, "ease"), link("sameness", "silence", 1)]],
+  9: ["生のバイト", "画素のバイトを順に読み、音の高さとリズムを決める。", "bytes", {}, []],
+  10: ["押す間隔のテンポ", "メインを叩く間隔でテンポが変わり、押し続けると音が伸びる。", "arp",
+    { tempo: 0 }, [link("tap_tempo", "tempo", 1), link("tap_tempo", "tempo", .2), link("main_hold", "note_length", .64)]]
+};
+const rules = [30, 90, 110, 184];
+const chords = [
+  { name: "C", notes: "ド・ミ・ソ", tones: [0, 4, 7] },
+  { name: "F", notes: "ファ・ラ・ド", tones: [5, 9, 12] },
+  { name: "Am", notes: "ラ・ド・ミ", tones: [9, 12, 16] },
+  { name: "G", notes: "ソ・シ・レ", tones: [7, 11, 14] }
+];
+const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const inputs = Object.fromEntries(Object.keys(inputNames).map((name) => [name, 0]));
+Object.assign(inputs, { head_x: .5, head_y: .5, center_x: .5, center_y: .5, sky: .5, edge_dir: .5, tap_tempo: .25 });
+const effective = {};
+const cells = Array.from({ length: steps * degrees }, () => {
+  const cell = document.createElement("span");
+  cell.className = "cell";
+  return byId("score").appendChild(cell);
+});
+let patch, scene, startedAt, stream, schedulerTimer;
+let live = true;
+let photo, secondPhoto, generations = [];
+let renderedSnapshot, renderedKnob, renderedMode, renderedGeneration;
+let score = [];
+let displayedStep = -1;
+const pageStarted = performance.now();
+const held = new Map();
+let lastTap;
+if (demo) {
+  document.querySelectorAll(".top a").forEach((anchor) => { anchor.search = "?demo=1"; });
+}
+
+function recalculate() {
+  Object.assign(effective, patch.base);
+  for (const { input, output, amount, curve } of patch.links) {
+    effective[output] += amount * curves[curve](inputs[input]);
+  }
+  for (const name of Object.keys(outputNames)) effective[name] = unit(effective[name]);
+}
+
+function presetPatch(id) {
+  const [, , mode, base, links] = presets[id];
+  return { v: 1, mode, base: { ...defaults, ...base }, links: links.map((route) => ({ ...route })) };
+}
+
+function validatePatch(value) {
+  if (value?.v !== 1 || !owns(modeNames, value.mode) || !Array.isArray(value.links) ||
+      !value.base || typeof value.base !== "object") throw new Error("不明な形式です。");
+  const base = { ...defaults };
+  for (const name of Object.keys(base)) {
+    if (Number.isFinite(value.base[name])) base[name] = unit(value.base[name]);
+  }
+  const links = value.links.map(({ input, output, amount, curve }) => {
+    if (!owns(inputNames, input) || !owns(outputNames, output) || !owns(curveNames, curve) ||
+        !Number.isFinite(amount)) throw new Error("つなぎの指定を読み取れません。");
+    return link(input, output, clamp(amount, -1, 1), curve);
+  });
+  return { v: 1, mode: value.mode, base, links };
+}
+
+function shareURL() {
+  const bytes = new TextEncoder().encode(JSON.stringify(patch));
+  const encoded = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const url = new URL(location.href);
+  url.hash = "p=" + encoded;
+  return url.href;
+}
+
+function readHash(encoded) {
+  const bytes = Uint8Array.from(atob(encoded.replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0));
+  return validatePatch(JSON.parse(new TextDecoder().decode(bytes)));
+}
+
+function addOptions(select, names) {
+  for (const [value, label] of Object.entries(names)) select.add(new Option(label, value));
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function inputField(title, control) {
+  const label = element("label", "field");
+  label.append(element("span", "", title), control);
+  return label;
+}
+
+function slider(min, max, value) {
+  const control = element("input");
+  control.type = "range";
+  control.min = min;
+  control.max = max;
+  control.step = .01;
+  control.value = value;
+  return control;
+}
+
+function configureChange() {
+  recalculate();
+  updateSound();
+  refreshScore();
+  byId("share-url").hidden = true;
+}
+
+function editPatch() {
+  byId("preset").value = "";
+  byId("preset-description").textContent = "";
+  configureChange();
+}
+
+function renderRoutes() {
+  const container = byId("routes");
+  container.replaceChildren();
+  if (!patch.links.length) container.append(element("p", "empty", "「＋つなぐ」か、入力の一覧からつなぎを追加できます。"));
+  for (const [index, route] of patch.links.entries()) {
+    const row = element("div", "route");
+    const endpoints = element("div", "endpoints");
+    const settings = element("div", "route-settings");
+    const [source, target, curve] = ["input", "output", "curve"].map((field) => {
+      const select = element("select");
+      const names = { input: inputNames, output: outputNames, curve: curveNames }[field];
+      addOptions(select, names);
+      select.value = route[field];
+      select.dataset.field = field;
+      select.addEventListener("change", () => {
+        route[field] = select.value;
+        editPatch();
+      });
+      return select;
+    });
+    const arrow = element("span", "arrow", "→");
+    arrow.setAttribute("aria-hidden", "true");
+    endpoints.append(inputField("入力", source), arrow, inputField("出力", target));
+
+    const amount = slider(-1, 1, route.amount);
+    amount.dataset.field = "amount";
+    const formatAmount = () => (route.amount > 0 ? "+" : "") + route.amount.toFixed(2);
+    const label = inputField("量 " + formatAmount(), amount);
+    label.firstChild.className = "amount-value";
+    amount.addEventListener("input", () => {
+      route.amount = Number(amount.value);
+      label.firstChild.textContent = "量 " + formatAmount();
+      editPatch();
+    });
+    const remove = element("button", "", "削除");
+    remove.type = "button";
+    remove.setAttribute("aria-label", (index + 1) + "本目のつなぎを削除");
+    remove.addEventListener("click", () => {
+      patch.links.splice(index, 1);
+      renderRoutes();
+      editPatch();
+      (container.querySelectorAll("select[data-field=input]")[index] ?? byId("add-route")).focus();
+    });
+    settings.append(label, inputField("曲線", curve), remove);
+    row.append(endpoints, settings);
+    container.append(row);
+  }
+}
+
+function addRoute(input = "light") {
+  patch.links.push(link(input, "cutoff", .5));
+  renderRoutes();
+  editPatch();
+  byId("routes").querySelector(".route:last-child select").focus();
+}
+
+function meter(label) {
+  const line = element("span", "meter-line");
+  const value = element("span", "value");
+  line.append(element("span", "", label), value);
+  const track = element("span", "track");
+  const bar = track.appendChild(element("span"));
+  track.setAttribute("aria-hidden", "true");
+  return { line, track, value, bar };
+}
+
+const inputMeters = Object.entries(inputNames).map(([name, label]) => {
+  const parts = meter(label);
+  const button = element("button", "input-meter");
+  button.type = "button";
+  button.setAttribute("aria-label", label + "からつなぐ");
+  button.append(parts.line, parts.track);
+  button.addEventListener("click", () => addRoute(name));
+  const row = element("div", "meter-row");
+  row.append(button);
+  byId("input-values").append(row);
+  return { name, row, ...parts };
+});
+
+const outputMeters = Object.entries(outputNames).map(([name, label]) => {
+  const parts = meter(label);
+  const control = slider(0, 1, defaults[name]);
+  control.id = "base-" + name;
+  const field = inputField("基準値", control);
+  control.setAttribute("aria-label", label + "の基準値");
+  control.addEventListener("input", () => {
+    patch.base[name] = Number(control.value);
+    editPatch();
+  });
+  const row = element("div", "meter-row");
+  row.append(parts.line, parts.track, field);
+  byId("output-values").append(row);
+  return { name, control, ...parts };
+});
+
+function updateMeters(meters, values) {
+  for (const { name, value, bar } of meters) {
+    const reading = values[name].toFixed(2);
+    if (value.textContent === reading) continue;
+    value.textContent = reading;
+    bar.style.transform = "scaleX(" + reading + ")";
+  }
+}
+
+function applyPatch(value, preset = "") {
+  patch = value;
+  byId("preset").value = preset;
+  byId("preset-description").textContent = presets[preset]?.[1] ?? "";
+  byId("mode").value = patch.mode;
+  for (const { name, control } of outputMeters) control.value = patch.base[name];
+  generations = [];
+  renderRoutes();
+  configureChange();
+}
+
+const storageKey = "photonglass-patches-v1";
+function savedPatches() {
+  return new Map(JSON.parse(localStorage.getItem(storageKey) ?? "[]"));
+}
+
+function refreshSaved(saves, selected = "") {
+  const select = byId("saved");
+  select.replaceChildren(new Option("保存したつなぎ方", ""));
+  for (const name of saves.keys()) select.add(new Option(name, name));
+  select.value = selected;
+  byId("load").disabled = !select.value;
+}
+
+byId("save-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = byId("save-name").value.trim();
+  if (!name) {
+    byId("status").textContent = "名前を入力してください。";
+    return;
+  }
+  try {
+    const saves = savedPatches();
+    saves.set(name, patch);
+    localStorage.setItem(storageKey, JSON.stringify([...saves]));
+    refreshSaved(saves, name);
+    byId("status").textContent = "「" + name + "」を保存しました。";
+  } catch {
+    byId("status").textContent = "保存できませんでした。共有URLをコピーしてください。";
+  }
+});
+
+byId("saved").addEventListener("change", (event) => { byId("load").disabled = !event.target.value; });
+byId("load").addEventListener("click", () => {
+  const name = byId("saved").value;
+  try {
+    applyPatch(validatePatch(savedPatches().get(name)));
+    byId("status").textContent = "「" + name + "」を開きました。";
+  } catch {
+    byId("status").textContent = "保存したつなぎ方を開けませんでした。";
+  }
+});
+
+byId("copy-url").addEventListener("click", async () => {
+  const url = shareURL();
+  const field = byId("share-url");
+  field.value = url;
+  field.hidden = false;
+  try {
+    await navigator.clipboard.writeText(url);
+    byId("status").textContent = "URLをコピーしました。";
+  } catch {
+    field.focus();
+    field.select();
+    byId("status").textContent = document.execCommand("copy")
+      ? "URLをコピーしました。" : "欄のURLを選択してコピーしてください。";
+  }
+});
+
+byId("add-route").addEventListener("click", () => addRoute());
+byId("preset").add(new Option("手動で設定", ""));
+byId("preset").options[0].disabled = true;
+addOptions(byId("preset"), Object.fromEntries(Object.entries(presets).map(([id, [name]]) => [id, name])));
+byId("preset").addEventListener("change", (event) => applyPatch(presetPatch(event.target.value), event.target.value));
+addOptions(byId("mode"), modeNames);
+byId("mode").addEventListener("change", (event) => {
+  patch.mode = event.target.value;
+  generations = [];
+  editPatch();
+});
+
+function demoPattern(phase, first, second) {
+  return Math.sin(phase) + 0.43 * Math.sin(first * phase + 1.1) +
+    0.22 * Math.cos(second * phase - 0.7);
+}
+
+const demoPixels = ctx.createImageData(width, height);
+
+function drawDemo(seconds) {
+  const phase = seconds % 15;
+  const travel = Math.min(phase, 9);
+  const walkingTime = clamp(phase - 0.8, 0, 7.7);
+  const walkingEnvelope = Math.min(1, walkingTime / 0.4, (7.7 - walkingTime) / 0.4);
+  const xOffset = 6 * Math.sin(travel * 0.85);
+  const yOffset = 4 * Math.sin(travel * 0.65) +
+    4.8 * walkingEnvelope * Math.sin(2 * Math.PI * walkingTime / 0.55);
+  const tint = travel / 9;
+  const columns = Array.from({ length: width }, (_, x) => demoPattern(2 * Math.PI * (x - xOffset) / width, 3, 7));
+  const rows = Array.from({ length: height }, (_, y) => demoPattern(2 * Math.PI * (y - yOffset) / height, 2, 5));
+  const data = demoPixels.data;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = 4 * (y * width + x);
+      const ridge = columns[x] + rows[y];
+      const grain = Math.sin((x - xOffset) * 2.3 + (y - yOffset) * 3.7) * 4;
+      data[index] = 177 - 83 * tint + 39 * ridge + grain;
+      data[index + 1] = 122 + 42 * tint + 44 * ridge + grain;
+      data[index + 2] = 91 + 71 * tint + 38 * ridge + grain;
+      data[index + 3] = 255;
+    }
+  }
+  ctx.putImageData(demoPixels, 0, 0);
+}
+
+// 全候補を同じ幅で比べ、画面外に消えた画素は比較に使わない。
+function profileShift(previous, current) {
+  let bestShift = 0;
+  let bestError = Infinity;
+  for (const shift of [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6]) {
+    let error = 0;
+    for (let i = 6; i < current.length - 6; i++) error += Math.abs(current[i] - previous[i - shift]);
+    if (error < bestError) {
+      bestError = error;
+      bestShift = shift;
+    }
+  }
+  return bestShift;
+}
+
+function walkingTempo(time, dy, dt) {
+  verticalMean = ease(verticalMean, dy, 1 - Math.exp(-dt / 0.5));
+  const value = dy - verticalMean;
+  const last = sway.at(-1);
+  let crossing;
+  if (last && (last.value < 0) !== (value < 0)) {
+    crossing = ease(last.time, time, -last.value / (value - last.value));
+  }
+  sway.push({ time, value, crossing });
+  while (sway[0].time < time - 4) sway.shift();
+
+  const crossings = sway.flatMap((sample) => sample.crossing === undefined ? [] : [sample.crossing]);
+  const periods = [];
+  for (let i = 2; i < crossings.length; i++) {
+    const period = crossings[i] - crossings[i - 2];
+    if (period >= 0.35 && period <= 0.8) periods.push(period);
+  }
+  const recent = sway.filter((sample) => sample.time >= time - 1.2);
+  const amplitude = (Math.max(...recent.map((sample) => sample.value)) -
+    Math.min(...recent.map((sample) => sample.value))) / 2;
+  if (periods.length < 2 || amplitude < 0.65 || time - crossings.at(-1) > 0.45) return 0;
+  periods.sort((a, b) => a - b);
+  return clamp(60 / periods[Math.floor(periods.length / 2)], 70, 140);
+}
+
+const ranges = {};
+function stretch(field, value, minSpan) {
+  const range = ranges[field] ??= { lo: value, hi: value };
+  range.lo = Math.min(value, ease(range.lo, value, 0.002));
+  range.hi = Math.max(value, ease(range.hi, value, 0.002));
+  const span = Math.max(minSpan, range.hi - range.lo);
+  return clamp(0.5 + (value - (range.lo + range.hi) / 2) / span, 0, 1);
+}
+
+let previousPixels, previousColumns, previousRows, lastFrame, lastShift;
+let dx = 0, dy = 0, bpm = 0;
+let stillSeconds = 0, sameSeconds = 0;
+let verticalMean = 0;
+const sway = [];
+
+function analyze(timestamp, dt) {
+  if (!demo && video.readyState < 2) return;
+  const seconds = (timestamp - startedAt) / 1000;
+  if (demo) drawDemo(seconds);
+  else ctx.drawImage(video, 0, 0, width, height);
+
+  const data = ctx.getImageData(0, 0, width, height).data;
+  const pixels = width * height;
+  const brightness = new Float32Array(pixels);
+  const columns = new Float32Array(width);
+  const rows = new Float32Array(height);
+  const colorBins = new Uint16Array(27);
+  let hx = 0, hy = 0, total = 0, squared = 0, saturation = 0;
+  let centerX = 0, centerY = 0, edgeX = 0, edgeY = 0, difference = 0, colorChange = 0, asymmetry = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      const i = 4 * index;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const light = brightness[index] = luminance(r, g, b) / 255;
+      columns[x] += light;
+      rows[y] += light;
+      total += light;
+      squared += light ** 2;
+      centerX += x * light;
+      centerY += y * light;
+      const max = Math.max(r, g, b);
+      const delta = max - Math.min(r, g, b);
+      const sat = max > 15 ? delta / max : 0;
+      saturation += sat;
+      if (delta > 10) {
+        const hue = max === r ? (g - b) / delta : max === g ? 2 + (b - r) / delta : 4 + (r - g) / delta;
+        hx += Math.cos(hue * Math.PI / 3) * sat ** 2;
+        hy += Math.sin(hue * Math.PI / 3) * sat ** 2;
+      }
+      colorBins[Math.floor(r * 3 / 256) * 9 + Math.floor(g * 3 / 256) * 3 + Math.floor(b * 3 / 256)]++;
+      if (x) edgeX += Math.abs(light - brightness[index - 1]);
+      if (y) edgeY += Math.abs(light - brightness[index - width]);
+      if (x >= width / 2) asymmetry += Math.abs(light - brightness[y * width + width - 1 - x]);
+      if (previousPixels && dt < .25) {
+        difference += Math.abs(light - luminance(previousPixels[i], previousPixels[i + 1], previousPixels[i + 2]) / 255);
+        colorChange += Math.abs(r - previousPixels[i]) + Math.abs(g - previousPixels[i + 1]) + Math.abs(b - previousPixels[i + 2]);
+      }
+    }
+  }
+  previousPixels = data;
+
+  // プロファイルのずれと歩調は実験室と同じ約50ms間隔で測る。
+  if (lastShift === undefined || seconds - lastShift >= .05) {
+    const consecutive = lastShift !== undefined && seconds - lastShift < .25;
+    if (!consecutive) {
+      sway.length = 0;
+      dx = dy = verticalMean = stillSeconds = sameSeconds = 0;
+    }
+    dx = ease(dx, consecutive ? profileShift(previousColumns, columns) : 0, .6);
+    dy = ease(dy, consecutive ? profileShift(previousRows, rows) : 0, .6);
+    const reading = walkingTempo(seconds, dy, consecutive ? seconds - lastShift : .05);
+    bpm = reading && (bpm ? ease(bpm, reading, 1 - Math.exp(-(seconds - lastShift) / .65)) : reading);
+    previousColumns = columns;
+    previousRows = rows;
+    lastShift = seconds;
+  }
+
+  const light = total / pixels;
+  const edge = (edgeX + edgeY) / (2 * pixels - width - height);
+  const upper = rows.slice(0, height / 2).reduce((sum, value) => sum + value, 0);
+  const priorHue = inputs.hue * 360;
+  const hue = Math.hypot(hx, hy) / pixels > .003
+    ? wrap(Math.atan2(hy, hx) * 180 / Math.PI, 360) : priorHue;
+  const motion = unit(difference / pixels / .06 * (.033 / Math.max(.012, dt)));
+  stillSeconds = Math.abs(dx) < .35 && Math.abs(dy) < .35 ? stillSeconds + dt : 0;
+  sameSeconds = motion < .07 ? sameSeconds + dt : 0;
+  Object.assign(inputs, {
+    hue: (scene ? wrap(priorHue + .25 * angleBetween(priorHue, hue), 360) : hue) / 360,
+    saturation: stretch("saturation", saturation / pixels, .08),
+    light: stretch("light", light, .12),
+    contrast: stretch("contrast", Math.sqrt(Math.max(0, squared / pixels - light ** 2)), .05),
+    edge: stretch("edge", edge, .02),
+    edge_dir: edgeX + edgeY > 0 ? edgeX / (edgeX + edgeY) : .5,
+    center_x: total ? unit(centerX / (total * (width - 1))) : .5,
+    center_y: total ? unit(centerY / (total * (height - 1))) : .5,
+    sky: unit(.5 + (2 * upper - total) / pixels),
+    symmetry: unit(1 - asymmetry / (pixels / 2)),
+    colors: colorBins.filter((count) => count >= pixels * .02).length / colorBins.length,
+    motion, head_x: unit(.5 + dx / 12), head_y: unit(.5 + dy / 12),
+    walk: bpm ? unit((bpm - 70) / 70) : 0,
+    still: unit(stillSeconds / 5),
+    cut: colorChange / (pixels * 255 * 3) > .16 ? 1 : inputs.cut * Math.exp(-dt / .5),
+    dark: 1 - light, sameness: unit(sameSeconds / 10)
+  });
+  if (!scene) {
+    scene = true;
+    photo = captureScore();
+    byId("shutter").disabled = false;
+  }
+}
+
+function frame(timestamp) {
+  const dt = lastFrame === undefined ? 0 : (timestamp - lastFrame) / 1000;
+  lastFrame = timestamp;
+  if (startedAt !== undefined) analyze(timestamp, dt);
+  const date = new Date();
+  const seconds = (timestamp - pageStarted) / 1000;
+  inputs.clock = (date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds() + date.getMilliseconds() / 1000) / 86400;
+  inputs.elapsed = unit(seconds / 300);
+  inputs.lfo_slow = .5 + .5 * Math.sin(2 * Math.PI * seconds / 20);
+  for (const id of ["main", "up", "down"]) {
+    const field = id + "_hold";
+    inputs[field] = unit(inputs[field] + Math.min(dt, .25) * (held.has(id) ? 1 : -1));
+  }
+  recalculate();
+  updateSound();
+  showPlayhead();
+  refreshScore();
+  if (byId("inputs").open) updateMeters(inputMeters, inputs);
+  if (byId("outputs").open) updateMeters(outputMeters, effective);
+  requestAnimationFrame(frame);
+}
+
+function captureScore() {
+  const data = ctx.getImageData(0, 0, width, height).data;
+  const cellWidth = width / steps;
+  const cellHeight = height / degrees;
+  const averaged = new Uint8Array(steps * degrees);
+  for (let row = 0; row < degrees; row++) {
+    for (let column = 0; column < steps; column++) {
+      let sum = 0;
+      for (let y = row * cellHeight; y < (row + 1) * cellHeight; y++) {
+        for (let x = column * cellWidth; x < (column + 1) * cellWidth; x++) {
+          const i = 4 * (y * width + x);
+          sum += luminance(data[i], data[i + 1], data[i + 2]);
+        }
+      }
+      averaged[row * steps + column] = Math.round(sum / (cellWidth * cellHeight));
+    }
+  }
+
+  // ビットプレーンだけは、補間も平均化もしていない元の画像の輝度を読む。
+  rawContext.drawImage(!demo && video.readyState >= 2 ? video : canvas, 0, 0, steps, degrees);
+  const nearest = rawContext.getImageData(0, 0, steps, degrees).data;
+  const raw = Uint8Array.from(averaged, (_, i) => Math.round(luminance(nearest[4 * i], nearest[4 * i + 1], nearest[4 * i + 2])));
+  const line = Float32Array.from({ length: width }, (_, x) => {
+    const i = 4 * (Math.floor(height / 2) * width + x);
+    return luminance(data[i], data[i + 1], data[i + 2]) / 255;
+  });
+  return { averaged, raw, bytes: data, line };
+}
+
+function waveFor(line) {
+  const real = new Float32Array(25);
+  const imaginary = new Float32Array(25);
+  const mean = line.reduce((sum, value) => sum + value, 0) / line.length;
+  for (let harmonic = 1; harmonic <= 24; harmonic++) {
+    for (let i = 0; i < line.length; i++) {
+      const phase = 2 * Math.PI * harmonic * i / line.length;
+      const value = 2 * (line[i] - mean) / (line.length * harmonic);
+      real[harmonic] += value * Math.cos(phase);
+      imaginary[harmonic] += value * Math.sin(phase);
+    }
+  }
+  return audio.createPeriodicWave(real, imaginary);
+}
+
+function seedFor(snapshot) {
+  const middle = Math.floor(degrees / 2) * steps;
+  const center = snapshot.averaged.slice(middle, middle + steps);
+  const sorted = center.slice().sort();
+  const median = (sorted[7] + sorted[8]) / 2;
+  return center.map((value) => Number(value > median));
+}
+
+function knobFor(mode) {
+  if (mode === "bits") return bucket(effective.threshold, 8);
+  if (mode === "ca") return rules[bucket(effective.threshold, rules.length)];
+  return Math.round(255 * effective.threshold);
+}
+
+function evolve(row, rule) {
+  return row.map((center, i) => {
+    const neighborhood = (row[wrap(i - 1, steps)] << 2) | (center << 1) | row[(i + 1) % steps];
+    return (rule >> neighborhood) & 1;
+  });
+}
+
+function scoreFor(snapshot, knob, history) {
+  const columns = Array.from({ length: steps }, () => []);
+  if (!snapshot) return columns;
+  if (patch.mode === "arp") {
+    return columns.map((_, i) => [degrees - 1 - Math.abs(degrees - 1 - (i % (2 * (degrees - 1))))]);
+  }
+  if (patch.mode === "bytes") {
+    return columns.map((_, i) => {
+      const [pitch, rhythm, extra] = snapshot.bytes.subarray(i * 3, i * 3 + 3);
+      if (rhythm < knob) return [];
+      return extra > 192 ? [pitch % degrees, extra % degrees] : [pitch % degrees];
+    });
+  }
+  for (let degree = 0; degree < degrees; degree++) {
+    const topRow = degrees - 1 - degree;
+    for (let column = 0; column < steps; column++) {
+      const index = topRow * steps + column;
+      let active;
+      if (patch.mode === "scan") active = snapshot.averaged[index] > knob;
+      else if (patch.mode === "bits") active = (snapshot.raw[index] >> knob) & 1;
+      else active = history.at(-1 - degree)?.[column];
+      if (active) columns[column].push(degree);
+    }
+  }
+  return columns;
+}
+
+let secondScore, renderedSecond;
+function refreshScore() {
+  const knob = knobFor(patch.mode);
+  if (patch.mode === "ca" && photo && !generations.length) generations = [seedFor(photo)];
+  if (renderedSnapshot === photo && renderedSecond === secondPhoto && renderedKnob === knob &&
+      renderedMode === patch.mode && renderedGeneration === generations) return;
+  renderedSnapshot = photo;
+  renderedSecond = secondPhoto;
+  renderedKnob = knob;
+  renderedMode = patch.mode;
+  renderedGeneration = generations;
+  score = scoreFor(photo, knob, generations);
+  const second = secondPhoto ?? photo;
+  secondScore = second === photo ? score : scoreFor(second, knob, [seedFor(second)]);
+  cells.forEach((cell, i) => {
+    const degree = degrees - 1 - Math.floor(i / steps);
+    cell.classList.toggle("active", score[i % steps].includes(degree));
+  });
+  const labels = { scan: "しきい値", bits: "ビット", ca: "ルール", bytes: "リズムのしきい値" };
+  byId("knob").textContent = labels[patch.mode] ? labels[patch.mode] + " " + knob : "";
+}
+
+function showColumn(position) {
+  if (position === displayedStep) return;
+  for (let row = 0; row < degrees; row++) {
+    if (displayedStep >= 0) cells[row * steps + displayedStep].classList.remove("playhead");
+    if (position >= 0) cells[row * steps + position].classList.add("playhead");
+  }
+  displayedStep = position;
+}
+
+function setScoreSource(followScene) {
+  live = followScene;
+  byId("score-source").textContent = live ? "ライブ（押して固定）" : "固定（長押しでライブ）";
+}
+
+function holdButton(button, begin, end) {
+  let owner;
+  const start = (id) => {
+    if (owner !== undefined) return;
+    owner = id;
+    begin();
+  };
+  const finish = (id, commit) => {
+    if (owner !== id) return;
+    owner = undefined;
+    end(commit);
+  };
+  button.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || button.disabled) return;
+    button.setPointerCapture(event.pointerId);
+    start(event.pointerId);
+  });
+  button.addEventListener("pointerup", (event) => finish(event.pointerId, true));
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    button.addEventListener(type, (event) => finish(event.pointerId, false));
+  }
+  button.addEventListener("keydown", (event) => {
+    if (![" ", "Enter"].includes(event.key)) return;
+    event.preventDefault();
+    start(event.key);
+  });
+  button.addEventListener("keyup", (event) => {
+    if (owner !== event.key) return;
+    event.preventDefault();
+    finish(event.key, true);
+  });
+  button.addEventListener("blur", () => {
+    if (typeof owner === "string") finish(owner, false);
+  });
+  window.addEventListener("blur", () => {
+    if (owner !== undefined) finish(owner, false);
+  });
+  button.addEventListener("contextmenu", (event) => event.preventDefault());
+}
+
+let shutterTimer, shutterLong;
+holdButton(byId("shutter"), () => {
+  shutterLong = false;
+  shutterTimer = setTimeout(() => {
+    shutterLong = true;
+    setScoreSource(true);
+    photo = captureScore();
+    generations = [];
+    refreshScore();
+  }, 550);
+}, (commit) => {
+  clearTimeout(shutterTimer);
+  if (!commit || shutterLong) return;
+  secondPhoto = photo;
+  photo = captureScore();
+  setScoreSource(false);
+  generations = [];
+  refreshScore();
+});
+
+for (const id of ["main", "up", "down"]) {
+  const button = byId(id);
+  holdButton(button, () => {
+    held.set(id, true);
+    button.setAttribute("aria-pressed", "true");
+    if (id === "main") {
+      const now = performance.now();
+      if (lastTap !== undefined && now > lastTap) inputs.tap_tempo = unit((60000 / (now - lastTap) - 60) / 120);
+      lastTap = now;
+    }
+  }, () => {
+    held.delete(id);
+    button.setAttribute("aria-pressed", "false");
+  });
+}
+
+const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
+const voiceLimit = 12;
+const onsetLimit = 3;
+let audio, master, impulse, bus, drone, key;
+let paused = false, muted = false;
+let nextTime, barStep = 0, scoreStep = 0, loopStep = 0, subdivisions = 4;
+let playingCue, repeat;
+const cues = [];
+const voices = new Set();
+const retiredBuses = [];
+const bpmFor = () => 60 + 100 * effective.tempo;
+const octaveFor = () => 3 + bucket(effective.register, 3);
+
+function makeBus() {
+  const filter = audio.createBiquadFilter();
+  filter.type = "lowpass";
+  const pan = audio.createStereoPanner?.();
+  const exit = audio.createGain();
+  const reverb = audio.createConvolver();
+  reverb.buffer = impulse;
+  const reverbGain = audio.createGain();
+  const delay = audio.createDelay(1);
+  const feedback = audio.createGain();
+  const delayGain = audio.createGain();
+
+  const send = pan ? filter.connect(pan) : filter;
+  send.connect(exit);
+  send.connect(reverb).connect(reverbGain).connect(exit);
+  send.connect(delay).connect(delayGain).connect(exit);
+  delay.connect(feedback).connect(delay);
+  exit.connect(master);
+  return { filter, pan, exit, reverbGain, delay, feedback, delayGain };
+}
+
+function setBusValues(current, time, smooth) {
+  const set = (param, value) => {
+    if (smooth) param.setTargetAtTime(value, time, .025);
+    else param.setValueAtTime(value, time);
+  };
+  set(current.filter.frequency, 140 * 65 ** effective.cutoff);
+  set(current.filter.Q, 12 * effective.resonance);
+  if (current.pan) set(current.pan.pan, 2 * effective.pan - 1);
+  set(current.reverbGain.gain, .55 * effective.reverb);
+  set(current.delay.delayTime, 30 / bpmFor());
+  set(current.feedback.gain, .56 * effective.delay);
+  set(current.delayGain.gain, .55 * effective.delay);
+}
+
+function cutSound(time, replace) {
+  for (const voice of voices) {
+    if (voice.end <= time) continue;
+    voice.oscillator.stop(time);
+    voice.end = time;
+  }
+  if (drone) {
+    drone.oscillator.stop(time);
+    drone = undefined;
+  }
+  if (bus) {
+    bus.exit.gain.setValueAtTime(0, time);
+    retiredBuses.push({ exit: bus.exit, time });
+  }
+  bus = replace ? makeBus() : null;
+  if (bus) setBusValues(bus, time, false);
+}
+
+function updateSound() {
+  if (!audio || !master || audio.state !== "running") return;
+  const time = audio.currentTime;
+  const silent = paused || effective.silence === 1;
+  if (silent !== muted) {
+    muted = silent;
+    master.gain.cancelScheduledValues(time);
+    if (silent) {
+      master.gain.setValueAtTime(0, time);
+      cutSound(time, false);
+    } else if (key) {
+      bus = makeBus();
+      setBusValues(bus, time, false);
+    }
+  }
+  if (silent) return;
+  master.gain.setTargetAtTime(effective.volume, time, .025);
+  if (bus) setBusValues(bus, time, true);
+  const bend = 50 * (2 * effective.bend - 1);
+  for (const voice of voices) {
+    if (voice.time <= time && time < voice.end) voice.oscillator.detune.setTargetAtTime(bend, time, .025);
+  }
+  if (drone && drone.time <= time) {
+    drone.oscillator.detune.setTargetAtTime(bend, time, .025);
+    drone.gain.gain.setTargetAtTime(.13 * effective.drone * (1 - effective.silence), time, .025);
+    if (effective.drone === 0 && drone.stopAt === undefined) {
+      drone.stopAt = time + .1;
+    } else if (effective.drone > 0) {
+      drone.stopAt = undefined;
+    }
+    if (drone.stopAt !== undefined && time >= drone.stopAt) {
+      drone.oscillator.stop(time);
+      drone = undefined;
+    }
+  }
+}
+
+function midiFor(degree) {
+  return 12 * (octaveFor() + 1 + Math.floor(degree / 3)) + key.tones[degree % 3];
+}
+
+function tone(midi, time, length, level, wave) {
+  const oscillator = audio.createOscillator();
+  const envelope = audio.createGain();
+  if (wave) oscillator.setPeriodicWave(wave);
+  else oscillator.type = effective.timbre < 1 / 3 ? "sine" : "triangle";
+  oscillator.frequency.setValueAtTime(hz(midi), time);
+  oscillator.detune.setValueAtTime(50 * (2 * effective.bend - 1), time);
+  envelope.gain.setValueAtTime(.0001, time);
+  envelope.gain.exponentialRampToValueAtTime(level, time + .012);
+  envelope.gain.exponentialRampToValueAtTime(.0001, time + length);
+  oscillator.connect(envelope).connect(bus.filter);
+  const voice = { oscillator, time, end: time + length + .01 };
+  voices.add(voice);
+  oscillator.onended = () => {
+    voices.delete(voice);
+    oscillator.disconnect();
+    envelope.disconnect();
+  };
+  oscillator.start(time);
+  oscillator.stop(voice.end);
+}
+
+function startDrone(time) {
+  const oscillator = audio.createOscillator();
+  const gain = audio.createGain();
+  oscillator.frequency.setValueAtTime(hz(midiFor(0) - 12), time);
+  oscillator.detune.setValueAtTime(50 * (2 * effective.bend - 1), time);
+  gain.gain.setValueAtTime(0, time);
+  gain.gain.setTargetAtTime(.13 * effective.drone * (1 - effective.silence), time, .025);
+  oscillator.connect(gain).connect(bus.filter);
+  oscillator.onended = () => {
+    oscillator.disconnect();
+    gain.disconnect();
+  };
+  oscillator.start(time);
+  drone = { oscillator, gain, time };
+}
+
+function beginBar(time) {
+  const chord = chords[bucket(effective.chord, chords.length)];
+  if (chord !== key) {
+    cutSound(time, !muted);
+    key = chord;
+  }
+  subdivisions = [2, 4, 8][bucket(effective.subdivision, 3)];
+  if (live) photo = captureScore();
+  if (patch.mode === "ca") {
+    const seed = seedFor(photo);
+    const row = live ? seed : generations.at(-1) ?? seed;
+    generations = [...(generations.length ? generations : [seed]), evolve(row, knobFor("ca"))].slice(-degrees);
+  }
+}
+
+function showPlayhead() {
+  if (!audio) return;
+  while (retiredBuses.length && retiredBuses[0].time <= audio.currentTime) retiredBuses.shift().exit.disconnect();
+  while (cues.length && cues[0].time <= audio.currentTime) {
+    const cue = playingCue = cues.shift();
+    byId("key").textContent = cue.key.name + "（" + cue.key.notes + "）";
+    showColumn(cue.position);
+  }
+}
+
+function chooseNotes(primary, secondary, position) {
+  const first = position % 2 === 0 ? primary : secondary;
+  const second = first === primary ? secondary : primary;
+  const priority = first.length ? [first[0], ...second, ...first.slice(1)] : second;
+  const pool = [...new Set(priority)];
+  if (effective.chance > 0 && Math.random() < effective.chance) {
+    if (pool.length && Math.random() < .5) pool.splice(Math.floor(Math.random() * pool.length), 1);
+    else pool.push(Math.floor(Math.random() * degrees));
+  }
+  if (!pool.length || effective.density === 0) return [];
+  const density = onsetLimit * effective.density;
+  const stepWeight = (position * 7 % steps) / steps;
+  const count = Math.floor(density) + Number(stepWeight < density % 1);
+  const spread = Math.round((degrees - 1) * effective.spread);
+  const anchor = pool[0];
+  const notes = pool.filter((degree) => Math.abs(degree - anchor) <= spread).slice(0, count);
+  return notes;
+}
+
+function stepPhase() {
+  if (effective.stutter >= .5 && key) {
+    const nextPhase = barStep % subdivisions;
+    repeat ??= {
+      scoreStart: playingCue?.scoreStart ?? scoreStep - nextPhase,
+      loopStart: playingCue?.loopStart ?? loopStep - nextPhase,
+      offset: nextPhase
+    };
+  } else repeat = undefined;
+  return repeat?.offset ?? barStep % subdivisions;
+}
+
+function scheduleStep(time) {
+  const phase = stepPhase();
+  if (phase === 0) {
+    inputs.noise = Math.random();
+    recalculate();
+    updateSound();
+  }
+  if (!repeat && barStep === 0) beginBar(time);
+  const stepTime = 60 / bpmFor() / subdivisions;
+  const duration = stepTime * (1 + (phase % 2 ? -1 : 1) * .48 * effective.swing);
+  const scoreStart = repeat?.scoreStart ?? scoreStep - phase;
+  const loopStart = repeat?.loopStart ?? loopStep - phase;
+  const position = wrap(scoreStart + phase, steps);
+  const lengthB = 12 + bucket(effective.loop_b, 4);
+  const other = wrap(loopStart + phase, lengthB);
+  refreshScore();
+  cues.push({ time, position, key, scoreStart, loopStart });
+  if (!muted) {
+    if (effective.drone > 0 && !drone) startDrone(time);
+    const secondary = effective.loop_b > 0 ? secondScore[other] : [];
+    const notes = chooseNotes(score[position], secondary, position);
+    const wave = effective.timbre >= 2 / 3 ? (photo.wave ??= waveFor(photo.line)) : null;
+    const length = duration * (.23 + 2.7 * effective.note_length) + .018;
+    const active = [...voices].filter((voice) => voice.time <= time && time < voice.end).length;
+    const available = Math.min(onsetLimit - Number(drone?.time === time), voiceLimit - active - Number(Boolean(drone)));
+    for (const degree of notes.slice(0, Math.max(0, available))) {
+      if (effective.silence > 0 && Math.random() < effective.silence) continue;
+      tone(midiFor(degree), time, length, .15, wave);
+    }
+  }
+  if (repeat) repeat.offset = (phase + 1) % subdivisions;
+  else {
+    barStep = (barStep + 1) % (4 * subdivisions);
+    scoreStep++;
+    loopStep++;
+  }
+  return duration;
+}
+
+function tick() {
+  if (paused || !scene || audio.state !== "running") return;
+  updateSound();
+  showPlayhead();
+  const now = audio.currentTime;
+  if (nextTime === undefined || nextTime < now) nextTime = now + .018;
+  while (nextTime < now + .045) nextTime += scheduleStep(nextTime);
+  const label = Math.round(bpmFor()) + " BPM";
+  if (byId("tempo-display").textContent !== label) byId("tempo-display").textContent = label;
+}
+
+function setupSound() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) throw new Error("このブラウザでは音を再生できません。");
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+  audio = new Audio();
+  audio.addEventListener("statechange", showAudioState);
+  const limiter = audio.createDynamicsCompressor();
+  limiter.threshold.value = -10;
+  limiter.ratio.value = 8;
+  limiter.connect(audio.destination);
+  master = audio.createGain();
+  master.gain.value = 0;
+  master.connect(limiter);
+  impulse = audio.createBuffer(2, Math.floor(audio.sampleRate * 1.35), audio.sampleRate);
+  for (let channel = 0; channel < 2; channel++) {
+    const samples = impulse.getChannelData(channel);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = (2 * Math.random() - 1) * (1 - i / samples.length) ** 3;
+    }
+  }
+}
+
+function showAudioState() {
+  const interrupted = audio && !paused && audio.state !== "running" && audio.state !== "closed";
+  byId("audio-state").textContent = interrupted ? "画面をタップすると音を再開できます。" : "";
+  byId("audio-state").hidden = !interrupted;
+}
+
+document.addEventListener("pointerdown", () => {
+  if (audio && !paused && audio.state !== "running" && audio.state !== "closed") {
+    audio.resume().then(showAudioState).catch(() => {});
+  }
+}, true);
+
+byId("pause").addEventListener("click", async () => {
+  const button = byId("pause");
+  if (paused || audio.state !== "running") {
+    button.disabled = true;
+    try {
+      await audio.resume();
+      paused = false;
+      byId("pause-action").textContent = "：停止";
+      showAudioState();
+      tick();
+    } catch {
+      showError("音を再開できません。ページを開き直してください。");
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+  paused = true;
+  updateSound();
+  nextTime = undefined;
+  repeat = undefined;
+  barStep = 0;
+  playingCue = undefined;
+  cues.length = 0;
+  byId("pause-action").textContent = "：再生";
+  showColumn(-1);
+});
+
+function showError(message) {
+  byId("error").textContent = message;
+  byId("error").hidden = false;
+}
+
+async function startCamera() {
+  if (!isSecureContext) throw new Error("カメラを使うには、iPhoneのSafariでHTTPSのURLを開いてください。");
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("このブラウザではカメラを使えません。");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    video.srcObject = stream;
+    await video.play();
+    stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      reset();
+      showError("カメラが停止しました。「はじめる」を押して開き直してください。");
+    });
+  } catch (error) {
+    const reasons = {
+      NotAllowedError: "カメラの使用が許可されていません。Safariのカメラ設定を確認してください。",
+      NotFoundError: "カメラが見つかりません。",
+      NotReadableError: "カメラを開けません。他のアプリで使用中の場合は閉じてください。"
+    };
+    throw new Error(reasons[error.name] || `カメラを開けませんでした（${error.name}）。`);
+  }
+}
+
+function reset() {
+  clearInterval(schedulerTimer);
+  clearTimeout(shutterTimer);
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = undefined;
+  video.srcObject = null;
+  if (audio && audio.state !== "closed") audio.close().catch(() => {});
+  audio = master = bus = drone = key = nextTime = scene = photo = secondPhoto = startedAt = undefined;
+  previousPixels = lastShift = undefined;
+  paused = muted = false;
+  barStep = scoreStep = loopStep = 0;
+  playingCue = undefined;
+  subdivisions = 4;
+  repeat = undefined;
+  generations = [];
+  voices.clear();
+  cues.length = retiredBuses.length = 0;
+  refreshScore();
+  setScoreSource(true);
+  showColumn(-1);
+  byId("key").textContent = "—";
+  byId("audio-state").hidden = video.hidden = canvas.hidden = true;
+  byId("shutter").disabled = byId("pause").disabled = true;
+  byId("pause-action").textContent = "：停止";
+  byId("start").hidden = byId("start").disabled = false;
+}
+
+byId("start").addEventListener("click", async () => {
+  const start = byId("start");
+  start.disabled = true;
+  byId("error").hidden = true;
+  try {
+    setupSound();
+    const outcomes = await Promise.allSettled([audio.resume(), demo ? undefined : startCamera()]);
+    const problem = outcomes.find((outcome) => outcome.status === "rejected");
+    if (problem) throw problem.reason;
+    if (audio.state !== "running") await audio.resume().catch(() => {});
+    showAudioState();
+    video.hidden = demo;
+    canvas.hidden = !demo;
+    start.hidden = true;
+    byId("pause").disabled = false;
+    startedAt = performance.now();
+    analyze(startedAt, 0);
+    schedulerTimer = setInterval(tick, 20);
+    tick();
+  } catch (error) {
+    reset();
+    showError(error.message || "演奏を開始できませんでした。");
+  }
+});
+
+applyPatch(presetPatch("1"), "1");
+setScoreSource(true);
+try { refreshSaved(savedPatches()); } catch { refreshSaved(new Map()); }
+function restoreFromHash() {
+  if (!location.hash.startsWith("#p=")) return;
+  try {
+    applyPatch(readHash(location.hash.slice(3)));
+    byId("status").textContent = "共有URLのつなぎ方を開きました。";
+  } catch {
+    byId("status").textContent = "共有URLからつなぎ方を読み取れませんでした。";
+  }
+}
+restoreFromHash();
+window.addEventListener("hashchange", restoreFromHash);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

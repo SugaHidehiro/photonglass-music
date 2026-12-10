@@ -50,3 +50,28 @@ PLAYWRIGHT_BROWSER=webkit node check_lab.js
 ## ライセンス
 
 GPL-3.0-only（PHOTON GLASS のソフトウェアに合わせています）。PHOTON GLASS を基にした試作です。
+
+## パッチベイ
+
+[パッチベイを開く](https://sugahidehiro.github.io/photonglass-music/patch.html)
+
+カメラやボタンの入力をテンポや音色などにつないで試せます。「＋つなぐ」で入力と出力を選び、つなぎの量と曲線を調整します。出力ごとに基準値を設定できます。プリセットは9つ、楽譜の作り方は5つあります。
+
+シャッターを押すと楽譜を取り直し、長押しするとライブに戻ります。サブは再生と停止の切り替えです。メイン・上・下は長押しの入力、メインはタップテンポの入力にも使えます。「URLをコピー」で設定を共有でき、「保存」で同じブラウザに名前を付けて残せます。解析に使う映像はブラウザ内で処理します。
+
+共有 URL の `#p=` 以降は UTF-8 の JSON をパディングなしの base64url にした文字列です。Python や Max で読み込める設定の形は次のとおりです。
+
+```json
+{
+  "v": 1,
+  "mode": "scan",
+  "base": { "cutoff": 0.3 },
+  "links": [{ "input": "light", "output": "cutoff", "amount": 0.7, "curve": "linear" }]
+}
+```
+
+- `mode` は `scan`、`bits`、`ca`、`bytes`、`arp` のいずれか。
+- 入力 ID は OSC の `/photon/in/<ID>` に対応します。たとえば `light` は `/photon/in/light` です。
+- `base` と入力値は 0〜1、`amount` は −1〜+1 です。`curve` は `linear`（直線）、`ease`（二乗）、`steps`（0、0.25、0.5、0.75、1 の5段階）です。曲線を通した入力に量を掛け、同じ出力への寄与を基準値に足し、0〜1 に収めます。
+
+合成映像を使った確認は `PLAYWRIGHT_BROWSER=webkit node check_patch.js` で実行できます。
