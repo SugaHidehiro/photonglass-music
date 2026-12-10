@@ -1609,27 +1609,40 @@ function scheduleStep(time) {
     const active = [...voices].filter((voice) => voice.time <= time && time < voice.end).length;
     if (effective.drone > 0 && !drone && active < voiceLimit) startDrone(time);
     const secondary = effective.loop_b > 0 ? secondScore[other] : [];
-    const notes = chooseNotes(score[position], secondary, position);
     const length = duration * (.23 + 2.7 * effective.note_length) + .018;
-    const available = Math.min(onsetLimit - Number(drone?.time === time), voiceLimit - active - Number(Boolean(drone)));
-    // 音のつながり：楽譜で横に続いている同じ行は、1つの長い音として鳴らす（ピアノロールの読み方）。
-    // 横に伸びた明るい帯は長い音、点のような明るさは短い音になり、音の長さも景色で決まる。
-    const tie = effective.legato > .15;
+    // 鳴らす音の決め方：各列で、明るいマスのうち「明るさの上位」から最大3つ（音の密度で1〜3）。
+    // 同じ音が次の列でも上位に残っていれば、鳴らし直さずに伸ばす。横につながった明るい帯は1つの長い音になる。
+    // つながりは小節の中で数え、小節の頭では鳴らし直す（ずっと鳴りっぱなしにしないため）。
+    const voicesPerStep = Math.max(1, Math.min(onsetLimit, Math.round(onsetLimit * effective.density)));
+    const selectedAt = (column) => {
+      if (column < 0 || column >= steps) return [];
+      const pool = [...new Set([...score[column], ...(column === position ? secondary : [])])];
+      const brightness = (degree) => photo?.averaged?.[(degrees - 1 - degree) * steps + column] ?? 0;
+      pool.sort((x, y) => brightness(y) - brightness(x) || y - x);
+      const anchor = pool[0];
+      const spread = Math.round((degrees - 1) * effective.spread);
+      return pool.filter((degree) => Math.abs(degree - anchor) <= spread).slice(0, voicesPerStep);
+    };
+    const now = selectedAt(position);
+    const before = selectedAt(position - 1);
     const runLength = (degree) => {
       let run = 1;
-      while (run < 8 && score[wrap(position + run, steps)]?.includes(degree)) run++;
+      while (position + run < steps && selectedAt(position + run).includes(degree)) run++;
       return run;
     };
-    let wave;
-    for (const degree of notes.slice(0, Math.max(0, available))) {
-      if (tie && score[wrap(position - 1, steps)]?.includes(degree)) continue;
+    const available = voiceLimit - active - Number(Boolean(drone));
+    let wave, started = 0;
+    for (const degree of now) {
+      if (effective.legato > .15 && before.includes(degree)) continue; // 前の列から続いている音は伸ばしているので鳴らし直さない
+      if (started >= available) break;
       if (effective.silence > 0 && Math.random() < effective.silence) continue;
+      if (effective.chance > 0 && Math.random() < effective.chance * .5) continue;
       wave ??= toneWave();
-      const run = tie ? runLength(degree) : 1;
-      const held = run > 1 ? duration * (run - 1) * effective.legato + length : length;
-      // 長い音は少し強く、短い音は少し弱く（強弱にもばらつきを出す）
-      const level = .15 * (run > 1 ? 1.08 : .9);
+      const run = effective.legato > .15 ? runLength(degree) : 1;
+      const held = run > 1 ? stepTime * run * (.55 + .45 * effective.legato) + .05 : length;
+      const level = .15 * (run > 1 ? 1.05 : .92);
       tone(midiFor(degree), time, held, level, wave);
+      started++;
       lastNoteLengths.push(held);
       if (lastNoteLengths.length > 200) lastNoteLengths.shift();
     }

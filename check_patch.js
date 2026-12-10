@@ -10,7 +10,7 @@ const modes = ["scan", "bits", "ca", "bytes", "arp"];
 const presets = ["1", "2", "3", "4", "5", "7", "8", "9", "10", "11"];
 const timbreOutputs = ["brightness", "hollow", "scene_wave", "scene_row", "fm", "fm_ratio", "attack",
   "release", "breath", "detune", "drive", "crush", "cutoff", "resonance"];
-const rhythmOutputs = ["tempo", "density", "subdivision", "swing", "stutter"];
+const rhythmOutputs = ["tempo", "density", "subdivision", "swing", "stutter", "legato"];
 const pageOptions = { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true };
 
 function watchErrors(page, errors) {
