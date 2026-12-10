@@ -56,6 +56,9 @@
   .preview { position: relative; background: var(--surface); border-radius: 6px; overflow: hidden; }
   .preview video, .preview canvas { position: absolute; width: 100%; height: 100%; object-fit: cover; }
   #score { display: grid; grid-template: repeat(8, 1fr) / repeat(16, 1fr); gap: 2px; height: clamp(84px, 20vw, 145px); }
+  #rhythm { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; color: var(--muted); font-size: .85rem; }
+  .theory-toggle { display: flex; align-items: center; gap: 8px; width: fit-content; font-weight: 650; cursor: pointer; }
+  .theory-toggle input { width: 18px; margin: 0; accent-color: var(--signal); }
   .cell { background: var(--surface); border-radius: 2px; }
   .cell:nth-child(4n) { border-right: 1px solid #acb1d7; }
   .cell.active { background: #555cb5; }
@@ -111,12 +114,16 @@
   </header>
 
   <section class="stage" aria-label="演奏">
+    <label class="theory-toggle"><input id="theory" type="checkbox" checked>音楽理論で整える</label>
     <div class="monitor">
       <div class="preview">
         <video id="camera" muted autoplay playsinline aria-label="カメラ映像" hidden></video>
         <canvas id="frame" width="64" height="48" role="img" aria-label="デモ映像" hidden></canvas>
       </div>
-      <div id="score" role="img" aria-label="16ステップ、構成音8段の楽譜"></div>
+      <div>
+        <div id="rhythm" aria-label="小節のリズムの型" hidden><span></span><span></span><span></span><span></span></div>
+        <div id="score" role="img" aria-label="16ステップ、音の高さ8段の楽譜"></div>
+      </div>
     </div>
     <div class="readout">
       <span id="score-source" role="status">ライブ</span>
@@ -362,7 +369,8 @@ function recalculate() {
 
 function presetPatch(id) {
   const [, , mode, base, links] = presets[id];
-  return { v: 1, mode, base: { ...defaults, ...base }, links: links.map((route) => ({ ...route })) };
+  return { v: 1, theory: patch?.theory ?? true, mode, base: { ...defaults, ...base },
+    links: links.map((route) => ({ ...route })) };
 }
 
 // ---- おまかせ：入力と出力をランダムにつなぐ ----
@@ -437,7 +445,7 @@ function randomPatch() {
     }
     links.push(route);
   }
-  return { v: 1, mode, base, links };
+  return { v: 1, theory: patch.theory, mode, base, links };
 }
 
 function randomRuleLink({ input, output, sign }) {
@@ -488,7 +496,7 @@ function randomRulePatch() {
   const links = selected.map(randomRuleLink);
   const base = randomBase();
   setRuleBases(base, links);
-  return { v: 1, mode: randomMode(base), base, links };
+  return { v: 1, theory: patch.theory, mode: randomMode(base), base, links };
 }
 
 function mutateRulePatch(value) {
@@ -553,6 +561,7 @@ function rollDice(value, label) {
 function validatePatch(value) {
   if (value?.v !== 1 || !owns(modeNames, value.mode) || !Array.isArray(value.links) ||
       !value.base || typeof value.base !== "object") throw new Error("不明な形式です。");
+  if (owns(value, "theory") && typeof value.theory !== "boolean") throw new Error("音楽理論の指定を読み取れません。");
   const base = { ...defaults };
   for (const name of Object.keys(base)) {
     if (Number.isFinite(value.base[name])) base[name] = unit(value.base[name]);
@@ -564,7 +573,7 @@ function validatePatch(value) {
         !Number.isFinite(amount)) throw new Error("つなぎの指定を読み取れません。");
     return link(input, output, clamp(amount, -1, 1), curve);
   });
-  return { v: 1, mode: value.mode, base, links };
+  return { v: 1, theory: value.theory ?? true, mode: value.mode, base, links };
 }
 
 function shareURL() {
@@ -737,7 +746,11 @@ function updateMeters(meters, values) {
 }
 
 function applyPatch(value, preset = "") {
+  const theoryChanged = patch && patch.theory !== (value.theory ?? true);
   patch = value;
+  patch.theory ??= true;
+  byId("theory").checked = patch.theory;
+  if (theoryChanged) restartArrangement();
   byId("preset").value = preset;
   byId("preset-description").textContent = presets[preset]?.[1] ?? "";
   byId("mode").value = patch.mode;
@@ -806,6 +819,11 @@ byId("copy-url").addEventListener("click", async () => {
 });
 
 byId("add-route").addEventListener("click", () => addRoute());
+byId("theory").addEventListener("change", (event) => {
+  patch.theory = event.target.checked;
+  restartArrangement();
+  configureChange();
+});
 byId("preset").add(new Option("手動で設定", ""));
 byId("preset").options[0].disabled = true;
 addOptions(byId("preset"), Object.fromEntries(Object.entries(presets).map(([id, [name]]) => [id, name])));
@@ -1061,7 +1079,7 @@ function captureScore() {
   rawContext.drawImage(!demo && video.readyState >= 2 ? video : canvas, 0, 0, steps, degrees);
   const nearest = rawContext.getImageData(0, 0, steps, degrees).data;
   const raw = Uint8Array.from(averaged, (_, i) => Math.round(luminance(nearest[4 * i], nearest[4 * i + 1], nearest[4 * i + 2])));
-  return { averaged, raw, bytes: data };
+  return { averaged, raw, bytes: data, edge: inputs.edge };
 }
 
 const harmonicCount = 24;
@@ -1288,6 +1306,7 @@ for (const id of ["main", "up", "down"]) {
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 const voiceLimit = 12;
 const onsetLimit = 3;
+const theoryVoiceLimit = 6; // 旋律1、低音1、和音は最大4声。
 let audio, master, impulse, bus, drone, key, noiseBuffer, shaperCache;
 let paused = false, muted = false;
 let nextTime, barStep = 0, scoreStep = 0, loopStep = 0, subdivisions = 4;
@@ -1358,8 +1377,9 @@ function updateSound() {
   const silent = paused || effective.silence === 1;
   if (silent !== muted) {
     muted = silent;
-    master.gain.cancelScheduledValues(time);
+    master.gain.cancelScheduledValues(silent && patch.theory ? 0 : time);
     if (silent) {
+      if (patch.theory) master.gain.value = 0;
       master.gain.setValueAtTime(0, time);
       cutSound(time, false);
     } else if (key) {
@@ -1370,6 +1390,7 @@ function updateSound() {
   if (silent) return;
   master.gain.setTargetAtTime(effective.volume, time, .025);
   if (bus) setBusValues(bus, time, true);
+  if (bus?.support) bus.support.gain.setTargetAtTime(supportLevel(), time, .035);
   const bend = 50 * (2 * effective.bend - 1);
   for (const voice of voices) {
     if (voice.time > time || time >= voice.end || voice.bend === bend) continue;
@@ -1439,8 +1460,10 @@ function connectBreath(mix, frequency, time, amount, sources, nodes) {
   source.start(time, Math.random());
 }
 
-function tone(midi, time, length, level, wave) {
+function tone(midi, time, length, level, wave, articulation) {
   const { attack, release, fm, fm_ratio: ratio, breath, detune, drive, crush } = effective;
+  // 和音の支えにも音色を反映し、変調やノイズは旋律より控えめにする。
+  const colorAmount = articulation?.destination ? .3 : Number(!articulation?.bass);
   const frequency = hz(midi);
   const bend = 50 * (2 * effective.bend - 1);
   const center = audio.createOscillator();
@@ -1449,20 +1472,20 @@ function tone(midi, time, length, level, wave) {
   const nodes = [center, envelope];
   const tuning = [[center, 0]];
   let mix = envelope;
-  if (drive > 0 || crush > 0) {
+  if (colorAmount > 0 && (drive > 0 || crush > 0)) {
     const shaper = audio.createWaveShaper();
-    shaper.curve = shaperCurve(drive, crush);
+    shaper.curve = shaperCurve(drive * colorAmount, crush * colorAmount);
     shaper.connect(envelope);
     nodes.push(shaper);
     mix = shaper;
   }
-  if (detune > 0) {
+  if (colorAmount > 0 && detune > 0) {
     const layers = audio.createGain();
     const combined = audio.createGain();
-    layers.gain.value = .24 * detune;
+    layers.gain.value = .24 * detune * colorAmount;
     combined.gain.value = 1 / (1 + 2 * layers.gain.value);
     layers.connect(combined).connect(mix);
-    for (const offset of [-25 * detune, 25 * detune]) {
+    for (const offset of [-25 * detune * colorAmount, 25 * detune * colorAmount]) {
       const oscillator = audio.createOscillator();
       oscillator.connect(layers);
       tuning.push([oscillator, offset]);
@@ -1478,13 +1501,13 @@ function tone(midi, time, length, level, wave) {
     oscillator.detune.setValueAtTime(bend + offset, time);
     oscillator.start(time);
   }
-  if (fm > 0) {
+  if (colorAmount > 0 && fm > 0) {
     const modulator = audio.createOscillator();
     const depth = audio.createGain();
     const modulationHz = frequency * fmRatioFor(ratio);
     modulator.frequency.setValueAtTime(modulationHz, time);
     modulator.detune.setValueAtTime(bend, time);
-    depth.gain.value = 8 * fm * modulationHz;
+    depth.gain.value = 8 * fm * modulationHz * colorAmount;
     modulator.connect(depth);
     for (const [oscillator] of tuning) depth.connect(oscillator.frequency);
     tuning.push([modulator, 0]);
@@ -1492,21 +1515,29 @@ function tone(midi, time, length, level, wave) {
     nodes.push(modulator, depth);
     modulator.start(time);
   }
-  if (breath > 0) connectBreath(mix, frequency, time, breath, sources, nodes);
+  if (colorAmount > 0 && breath > 0) connectBreath(mix, frequency, time, breath * colorAmount, sources, nodes);
 
-  const peakTime = time + .002 * 400 ** attack;
-  const endTime = peakTime + .06 * 50 ** release + Math.max(0, length - .072);
+  const peakTime = articulation
+    ? time + Math.min(articulation.attack ?? .002 * 400 ** attack, length * .6)
+    : time + .002 * 400 ** attack;
+  const endTime = articulation
+    ? Math.min(articulation.end, time + length + articulation.tail)
+    : peakTime + .06 * 50 ** release + Math.max(0, length - .072);
   envelope.gain.setValueAtTime(.0001, time);
   envelope.gain.exponentialRampToValueAtTime(level, peakTime);
+  if (articulation) {
+    envelope.gain.setValueAtTime(level, Math.max(peakTime, endTime - articulation.tail));
+  }
   envelope.gain.exponentialRampToValueAtTime(.0001, endTime);
-  envelope.connect(bus.filter);
-  const voice = { sources, nodes, tuning, bend, time, end: endTime + .01 };
+  envelope.connect(articulation?.destination ?? bus.filter);
+  const voice = { sources, nodes, tuning, bend, time, end: endTime + (articulation ? 0 : .01) };
   voices.add(voice);
   center.onended = () => {
     voices.delete(voice);
     for (const node of nodes) node.disconnect();
   };
   for (const source of sources) source.stop(voice.end);
+  return voice;
 }
 
 function startDrone(time) {
@@ -1532,6 +1563,10 @@ function beginBar(time) {
     key = chord;
   }
   subdivisions = [2, 4, 8][bucket(effective.subdivision, 3)];
+  prepareBarScore();
+}
+
+function prepareBarScore() {
   if (live) photo = captureScore();
   if (patch.mode === "ca") {
     const seed = seedFor(photo);
@@ -1549,7 +1584,17 @@ function showPlayhead() {
   }
   while (cues.length && cues[0].time <= audio.currentTime) {
     const cue = playingCue = cues.shift();
-    byId("key").textContent = cue.key.name + "（" + cue.key.notes + "）";
+    byId("key").textContent = cue.progression
+      ? cue.progression.join("–") + " ／ いま " + cue.key.degree + "（" + cue.key.name + "）"
+      : cue.key.name + "（" + cue.key.notes + "）";
+    if (cue.rhythm) {
+      const readout = byId("rhythm");
+      if (readout.hidden || readout.dataset.bar !== String(cue.bar)) {
+        cue.rhythm.forEach((pattern, i) => { readout.children[i].textContent = pattern; });
+        readout.dataset.bar = cue.bar;
+        readout.hidden = false;
+      }
+    }
     showColumn(cue.position);
   }
 }
@@ -1586,8 +1631,259 @@ function stepPhase() {
   return repeat?.offset ?? barStep % subdivisions;
 }
 
+const theoryChords = {
+  I:   { name: "C",  tones: [0, 4, 7, 11] },
+  ii:  { name: "Dm", tones: [2, 5, 9, 12] },
+  iii: { name: "Em", tones: [4, 7, 11, 14] },
+  IV:  { name: "F",  tones: [5, 9, 12, 16] },
+  V:   { name: "G",  tones: [7, 11, 14, 17] },
+  vi:  { name: "Am", tones: [9, 12, 16, 19] }
+};
+const progressions = [
+  ["I", "V", "vi", "IV"], ["I", "vi", "IV", "V"], ["vi", "IV", "I", "V"],
+  ["I", "IV", "I", "V"], ["ii", "V", "I", "vi"], ["IV", "V", "iii", "vi"]
+];
+const scale = [0, 2, 4, 5, 7, 9, 11];
+const rhythmLengths = {
+  "伸ばす": [], "休み": [], "♩": [4], "♪♪": [2, 2], "♪.♬": [3, 1],
+  "♪♬": [2, 1, 1], "♬♪": [1, 1, 2], "♬♬": [1, 1, 1, 1]
+};
+let theoryBar, theoryBarNumber = 0, progression, firstRhythm, previousMelody, previousVoicing;
+let bassWave, theoryRepeat, melodyVoice;
+
+function clearTheory() {
+  theoryBarNumber = 0;
+  theoryBar = progression = firstRhythm = previousMelody = previousVoicing = theoryRepeat = melodyVoice = undefined;
+  byId("rhythm").hidden = true;
+}
+
+function restartArrangement() {
+  if (audio) cutSound(audio.currentTime, false);
+  key = nextTime = repeat = playingCue = undefined;
+  barStep = scoreStep = loopStep = 0;
+  cues.length = 0;
+  clearTheory();
+  showColumn(-1);
+  byId("key").textContent = "—";
+}
+
+function rhythmForBar() {
+  const patterns = Object.keys(rhythmLengths);
+  // 静かな3種類、中くらいの2種類、細かい3種類の順に並べる。
+  const boundaries = [.24, .32, .43, .50, .57, .64, .71];
+  const bias = .28 * (effective.density - .5) + .18 * (effective.subdivision - .5);
+  const raw = Array.from({ length: 4 }, (_, beat) => {
+    let bright = 0, light = 0;
+    for (let column = beat * 4; column < beat * 4 + 4; column++) {
+      bright += score[column].length;
+      for (let row = 0; row < degrees; row++) light += photo.averaged[row * steps + column] / 255;
+    }
+    const count = 4 * degrees;
+    return (.55 * bright + .30 * light) / count + .15 * photo.edge;
+  });
+  // 小節の中で拍どうしを比べる：いちばんにぎやかな拍は細かく、いちばん静かな拍は長く。
+  // 明るい景色や物の多い景色でも、全部の拍が16分音符にならないようにするため。
+  const low = Math.min(...raw), high = Math.max(...raw);
+  const rhythm = raw.map((value) => {
+    const relative = high - low > 1e-6 ? (value - low) / (high - low) : .5;
+    const activity = .12 + .55 * relative + .25 * (value - .45) + bias;
+    return patterns[boundaries.filter((boundary) => activity >= boundary).length];
+  });
+  const phraseBar = theoryBarNumber % 4;
+  if (phraseBar === 1) rhythm.splice(0, 3, ...firstRhythm.slice(0, 3));
+  // タイには、その小節内で直前から続いている音が要る。
+  for (let beat = 0; beat < 4; beat++) {
+    if ((beat === 0 && rhythm[beat] === "休み") ||
+        (rhythm[beat] === "伸ばす" && (beat === 0 || rhythm[beat - 1] === "休み"))) rhythm[beat] = "♩";
+  }
+  if (phraseBar === 0) firstRhythm = rhythm.slice();
+  if (phraseBar === 1 && rhythm[3] === firstRhythm[3]) rhythm[3] = rhythm[3] === "♩" ? "♪♪" : "♩";
+  if (phraseBar === 3) {
+    if (rhythm[2] === "休み" || theoryBarNumber % 8 === 7) rhythm[2] = "♩";
+    rhythm[3] = "伸ばす";
+  }
+  return rhythm;
+}
+
+function melodyRhythm(rhythm) {
+  const notes = [];
+  for (const [beat, pattern] of rhythm.entries()) {
+    const start = 4 * beat;
+    if (pattern === "伸ばす") {
+      notes.at(-1).end = start + 4;
+      continue;
+    }
+    const lengths = rhythmLengths[pattern].slice();
+    if (lengths.length && rhythm[beat + 1] !== "伸ばす" && effective.chance > 0 && Math.random() < effective.chance) {
+      const split = lengths.findIndex((length) => length > 1);
+      if (split >= 0 && (lengths.length === 1 || Math.random() < .5)) {
+        lengths.splice(split, 1, lengths[split] - 1, 1);
+      } else if (lengths.length > 1) {
+        const index = 1 + Math.floor(Math.random() * (lengths.length - 1));
+        lengths[index - 1] += lengths[index];
+        lengths.splice(index, 1);
+      }
+    }
+    let position = start;
+    for (const length of lengths) {
+      notes.push({ position, end: position + length });
+      position += length;
+    }
+  }
+  return notes;
+}
+
+function theoryMidi(position, secondaryPosition, strong) {
+  const useSecond = wrap(secondaryPosition * 7, 16) < 8 * effective.loop_b;
+  const snapshot = useSecond ? secondPhoto ?? photo : photo;
+  const column = useSecond ? wrap(secondaryPosition, 12 + bucket(effective.loop_b, 4)) : position;
+  const rows = (useSecond ? secondScore : score)[column];
+  const candidates = rows.length ? rows : Array.from({ length: degrees }, (_, row) => row);
+  // 楽譜の行番号は下から、輝度の配列は上から数える。
+  const light = (row) => snapshot.averaged[(degrees - 1 - row) * steps + column];
+  const row = candidates.reduce((best, next) => light(next) > light(best) ? next : best);
+  const low = 12 * (octaveFor() + 1);
+  const scaleStep = 2 * row;
+  const target = low + 12 * Math.floor(scaleStep / 7) + scale[scaleStep % 7];
+  const pitches = strong ? key.tones.slice(0, 3).map((note) => note % 12) : scale;
+  const nearby = Array.from({ length: 25 }, (_, i) => low + i).filter((midi) => pitches.includes(midi % 12));
+  const midi = nearby.reduce((best, next) => Math.abs(next - target) < Math.abs(best - target) ? next : best);
+  if (previousMelody === undefined || Math.abs(midi - previousMelody) <= 9) return midi;
+  const closest = nearby.filter((note) => note % 12 === midi % 12).reduce((best, note) =>
+    Math.abs(note - previousMelody) < Math.abs(best - previousMelody) ? note : best, midi);
+  if (Math.abs(closest - previousMelody) <= 9) return closest;
+  // 音域が変わった直後も、前の音に近いオクターブへ寄せる。
+  return closest + 12 * Math.sign(previousMelody - closest);
+}
+
+function voicingMovement(from, to) {
+  if (from.length > to.length) return voicingMovement(to, from);
+  if (from.length < to.length) {
+    return Math.min(...to.map((_, skip) => voicingMovement(from, to.filter((_, i) => i !== skip))));
+  }
+  return from.reduce((sum, midi, i) => sum + Math.abs(midi - to[i]), 0);
+}
+
+function supportVoicing() {
+  const tones = key.tones.slice(0, effective.spread >= .85 ? 4 : 3);
+  let best, distance = Infinity;
+  for (const octave of [48, 60]) {
+    for (let inversion = 0; inversion < tones.length; inversion++) {
+      const notes = [...tones.slice(inversion), ...tones.slice(0, inversion).map((note) => note + 12)]
+        .map((note) => octave + note);
+      if (notes[0] < 53 || notes.at(-1) > 79) continue;
+      const movement = voicingMovement(previousVoicing ?? [60, 64, 67], notes);
+      if (movement < distance) {
+        best = notes;
+        distance = movement;
+      }
+    }
+  }
+  return best;
+}
+
+const supportLevel = () => (.022 + .075 * effective.drone) * (1 - effective.silence);
+
+function playTheoryTone(midi, time, end, length, level, wave, options) {
+  const active = [...voices].filter((voice) => voice.time <= time && time + 1e-7 < voice.end).length;
+  if (active >= theoryVoiceLimit) return;
+  return tone(midi, time, length, level, wave, { end, ...options });
+}
+
+function beginTheoryBar(time) {
+  prepareBarScore();
+  refreshScore();
+  const phraseBar = theoryBarNumber % 4;
+  if (phraseBar === 0) progression = progressions[bucket(effective.chord, progressions.length)];
+  const rhythm = rhythmForBar();
+  const bpm = bpmFor();
+  const offsets = Array.from({ length: steps + 1 }, (_, i) => {
+    const swing = [0, .48, .72, .48][i % 4] * effective.swing;
+    return time + (i + swing) * 60 / bpm / 4;
+  });
+  theoryBar = { bpm, offsets, rhythm, notes: melodyRhythm(rhythm), level: [.85, .95, 1.05, .9][phraseBar] };
+}
+
+function scheduleTheoryStep(time) {
+  if (barStep % 4 === 0) {
+    inputs.noise = Math.random();
+    recalculate();
+    updateSound();
+  }
+  if (barStep === 0) beginTheoryBar(time);
+  const { offsets, rhythm, notes, level } = theoryBar;
+  const cadence = theoryBarNumber % 8 === 7;
+  const degree = cadence ? (barStep < 8 ? "V" : "I") : progression[theoryBarNumber % 4];
+  if (key?.degree !== degree) key = { degree, ...theoryChords[degree] };
+  const beat = barStep - barStep % 4;
+  if (barStep === beat) {
+    if (effective.stutter < .5) theoryRepeat = undefined;
+    else if (!theoryRepeat) {
+      const start = notes.filter(({ position }) => position <= beat).at(-1).position;
+      theoryRepeat = { beat: start - start % 4, notes };
+    }
+  }
+  const position = (theoryRepeat?.beat ?? beat) + barStep % 4;
+  cues.push({ time, position, key, progression, rhythm, bar: theoryBarNumber });
+  if (!muted) {
+    if (!bus) {
+      bus = makeBus();
+      setBusValues(bus, time, false);
+    }
+    const halfEnd = offsets[barStep < 8 ? 8 : steps];
+    if (!theoryBar.bass || theoryBar.bass.end <= time + 1e-7) {
+      bassWave ??= audio.createPeriodicWave(new Float32Array(3), Float32Array.of(0, 1, .22));
+      const bass = 36 + key.tones[barStep >= 8 && !cadence && theoryBarNumber % 2 === 0 ? 2 : 0];
+      theoryBar.bass = playTheoryTone(bass, time, halfEnd, halfEnd - time, .16 * level * (1 - effective.silence),
+        bassWave, { attack: .015, tail: .06, bass: true });
+    }
+    if (!theoryBar.support?.some((voice) => voice.end > time + 1e-7)) {
+      if (!bus.support) {
+        bus.support = audio.createGain();
+        bus.support.gain.setValueAtTime(supportLevel(), time);
+        bus.support.connect(bus.filter);
+        bus.nodes.push(bus.support);
+      }
+      previousVoicing = supportVoicing();
+      const end = cadence ? halfEnd : offsets[steps];
+      const wave = toneWave();
+      theoryBar.support = previousVoicing.map((midi) => playTheoryTone(midi, time, end, end - time,
+        level, wave, { attack: .3, tail: .08, destination: bus.support })).filter(Boolean);
+    }
+    const note = (theoryRepeat?.notes ?? notes).find((note) => note.position === position);
+    if (note && (barStep === beat || effective.silence === 0 || Math.random() >= effective.silence)) {
+      if (melodyVoice?.end > time + 1e-7) {
+        for (const source of melodyVoice.sources) source.stop(time);
+        melodyVoice.end = time;
+      }
+      const endStep = theoryRepeat === undefined ? note.end : Math.min(beat + 4, barStep + note.end - position);
+      const end = offsets[endStep];
+      const length = (end - time) * ease(.5, 1, effective.legato);
+      const strong = barStep === beat;
+      const accent = strong ? (beat % 8 === 0 ? 1.15 : 1.06) : .88;
+      const midi = theoryMidi(position, theoryBarNumber * steps + position, strong);
+      melodyVoice = playTheoryTone(midi, time, end, length, .18 * level * accent * (1 - effective.silence),
+        toneWave(), { tail: .012 + .19 * effective.release });
+      if (melodyVoice) {
+        previousMelody = midi;
+        recordNoteLength(length);
+      }
+    }
+  }
+  const duration = offsets[barStep + 1] - time;
+  barStep = (barStep + 1) % steps;
+  if (barStep === 0) theoryBarNumber++;
+  return duration;
+}
+
 const lastNoteLengths = [];
+function recordNoteLength(length) {
+  lastNoteLengths.push(length);
+  if (lastNoteLengths.length > 200) lastNoteLengths.shift();
+}
+
 function scheduleStep(time) {
+  if (patch.theory) return scheduleTheoryStep(time);
   const phase = stepPhase();
   if (phase === 0) {
     inputs.noise = Math.random();
@@ -1630,8 +1926,7 @@ function scheduleStep(time) {
       // 長い音は少し強く、短い音は少し弱く（強弱にもばらつきを出す）
       const level = .15 * (run > 1 ? 1.08 : .9);
       tone(midiFor(degree), time, held, level, wave);
-      lastNoteLengths.push(held);
-      if (lastNoteLengths.length > 200) lastNoteLengths.shift();
+      recordNoteLength(held);
     }
   }
   if (repeat) {
@@ -1653,7 +1948,7 @@ function tick() {
   const now = audio.currentTime;
   if (nextTime === undefined || nextTime < now) nextTime = now + .018;
   while (nextTime < now + .045) nextTime += scheduleStep(nextTime);
-  const label = Math.round(bpmFor()) + " BPM";
+  const label = Math.round(patch.theory ? theoryBar.bpm : bpmFor()) + " BPM";
   if (byId("tempo-display").textContent !== label) byId("tempo-display").textContent = label;
 }
 
@@ -1715,6 +2010,7 @@ byId("pause").addEventListener("click", async () => {
   barStep = 0;
   playingCue = undefined;
   cues.length = 0;
+  if (patch.theory) clearTheory();
   byId("pause-action").textContent = "：再生";
   showColumn(-1);
 });
@@ -1766,12 +2062,13 @@ function reset() {
   if (audio && audio.state !== "closed") audio.close().catch(() => {});
   audio = master = bus = drone = key = nextTime = scene = photo = secondPhoto = startedAt = undefined;
   previousPixels = lastShift = undefined;
-  sceneSpectrum = toneSpectrum = noiseBuffer = shaperCache = undefined;
+  sceneSpectrum = toneSpectrum = noiseBuffer = shaperCache = bassWave = undefined;
   paused = muted = false;
   barStep = scoreStep = loopStep = 0;
   playingCue = undefined;
   subdivisions = 4;
   repeat = undefined;
+  clearTheory();
   generations = [];
   voices.clear();
   cues.length = retiredBuses.length = 0;
