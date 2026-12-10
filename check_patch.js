@@ -366,16 +366,16 @@ async function checkSensoryPreset(page) {
 
   const { rules, links } = await page.evaluate(() => ({ rules: connectionRules, links: patch.links }));
   const expected = new Map();
-  const leading = [["hue", "chord"], ["saturation", "fm"], ["colors", "spread"]]
+  const leading = [["hue", "chord"], ["saturation", "fm"], ["colors", "spread"], ["motion", "tempo"]]
     .map(([input, output]) => rules.find((rule) => rule.input === input && rule.output === output));
   for (const { input, output, sign, basis } of [...leading, ...rules]) {
     if ((leading.some((rule) => rule.input === input && rule.output === output) ||
-        ["感覚の対応", "体の動作"].includes(basis)) && output !== "tempo" && !expected.has(output)) {
+        ["感覚の対応", "体の動作"].includes(basis)) && !expected.has(output)) {
       expected.set(output, { input, output, amount: sign, curve: "linear" });
     }
   }
   assert.deepEqual(links, [...expected.values()]);
-  assert.ok(!links.some(({ output }) => output === "tempo"), "感覚の対応でテンポがつながっています");
+  assert.ok(links.some(({ input, output }) => input === "motion" && output === "tempo"), "動き→テンポがありません");
   // 色相で和音が変わり、振れ幅で端に張りつかない。テンポは急に変わらない。
   await page.evaluate(() => { inputs.hue = .4; });
   await page.waitForFunction(() => effective.chord > .3 && effective.chord < .5);
