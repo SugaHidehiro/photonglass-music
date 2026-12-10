@@ -259,7 +259,6 @@ const connectionRules = [
   ["still", "attack", 1, "じっと見るほどふわっと", "体の動作"],
   ["still", "density", -1, "じっと見るほど音が減る", "体の動作"],
   ["still", "release", 1, "じっと見るほど長く残る", "体の動作"],
-  ["motion", "tempo", 1, "動くほど速い", "体の動作"],
   ["motion", "detune", 1, "動くほどざわつく", "体の動作"],
   ["motion", "breath", 1, "動くほど息が混ざる", "体の動作"],
   ["cut", "stutter", 1, "切り替わった瞬間に震える", "体の動作"],
@@ -277,13 +276,14 @@ function findRule({ input, output }) {
 }
 
 // 色相・彩度・色の数のように、見て分かる入力で分かりやすく変わるつなぎを先に置く。
-// テンポは歩調だと目まぐるしく変わるので、動きの量でゆっくり変える。
-const sensoryFirst = [["hue", "chord"], ["saturation", "fm"], ["colors", "spread"], ["motion", "tempo"]];
+const sensoryFirst = [["hue", "chord"], ["saturation", "fm"], ["colors", "spread"]];
+// 歩調→テンポは効きを弱める（テンポは recalculate で数秒かけて追いつく）。
+const sensoryAmounts = { tempo: .5 };
 function sensoryPresetLinks() {
   const links = [];
   const add = (rule) => {
     if (rule && !links.some(({ output }) => output === rule.output)) {
-      links.push(link(rule.input, rule.output, rule.sign));
+      links.push(link(rule.input, rule.output, rule.sign * (sensoryAmounts[rule.output] ?? 1)));
     }
   };
   for (const [input, output] of sensoryFirst) add(findRule({ input, output }));
