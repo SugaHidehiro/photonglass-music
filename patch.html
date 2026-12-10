@@ -129,7 +129,6 @@
     <div class="settings">
       <label class="field"><span>プリセット</span><select id="preset" aria-describedby="preset-description"></select></label>
       <label class="field"><span>振れ幅</span><input id="swing" type="range" min="1" max="3" step=".01"></label>
-      <label class="field"><span>止まると拍も止まる</span><input id="freeze" type="checkbox" checked></label>
       <label class="field"><span>楽譜の作り方</span><select id="mode"></select></label>
     </div>
     <p id="preset-description"></p>
@@ -1254,7 +1253,7 @@ function connectBreath(mix, frequency, time, amount, sources, nodes) {
   source.start(time, Math.random());
 }
 
-function tone(midi, time, length, level, wave, hold = false) {
+function tone(midi, time, length, level, wave) {
   const { attack, release, fm, fm_ratio: ratio, breath, detune, drive, crush } = effective;
   const frequency = hz(midi);
   const bend = bendFor();
@@ -1313,37 +1312,15 @@ function tone(midi, time, length, level, wave, hold = false) {
   const endTime = peakTime + .06 * 50 ** release + Math.max(0, length - .072);
   envelope.gain.setValueAtTime(.0001, time);
   envelope.gain.exponentialRampToValueAtTime(level, peakTime);
-  // hold は、止まっている間ずっと鳴らし続ける音。releaseHolds() で消す。
-  if (!hold) envelope.gain.exponentialRampToValueAtTime(.0001, endTime);
+  envelope.gain.exponentialRampToValueAtTime(.0001, endTime);
   envelope.connect(bus.filter);
-  const voice = { sources, nodes, tuning, bend, time, end: hold ? time + 3600 : endTime + .01, envelope };
+  const voice = { sources, nodes, tuning, bend, time, end: endTime + .01 };
   voices.add(voice);
   center.onended = () => {
     voices.delete(voice);
     for (const node of nodes) node.disconnect();
   };
   for (const source of sources) source.stop(voice.end);
-  return voice;
-}
-
-// ---- 止まると拍も止まる ----
-// 頭が FREEZE_AFTER 秒止まったら拍を進めず、その時に鳴っていた列の音を鳴らし続ける。動くと消して、同じ拍から再開する。
-const FREEZE_AFTER = .5;
-let frozen = false, holds = [], lastSounding = [];
-function startHolds(time) {
-  const wave = toneWave();
-  holds = lastSounding.slice(0, voiceLimit).map((midi) => tone(midi, time, 0, .14, wave, true));
-}
-function releaseHolds(time) {
-  for (const voice of holds) {
-    if (voice.end <= time) continue;
-    voice.envelope.gain.cancelScheduledValues(time);
-    voice.envelope.gain.setValueAtTime(Math.max(.0001, voice.envelope.gain.value), time);
-    voice.envelope.gain.exponentialRampToValueAtTime(.0001, time + .4);
-    voice.end = time + .42;
-    for (const source of voice.sources) source.stop(voice.end);
-  }
-  holds = [];
 }
 
 function startDrone(time) {
@@ -1461,7 +1438,6 @@ function scheduleStep(time) {
       return pool.filter((degree) => Math.abs(degree - anchor) <= spread).slice(0, voicesPerStep);
     };
     const now = selectedAt(position);
-    lastSounding = now.map(midiFor);
     const before = selectedAt(position - 1);
     const runLength = (degree) => {
       let run = 1;
@@ -1502,20 +1478,9 @@ function tick() {
   updateSound();
   showPlayhead();
   const now = audio.currentTime;
-  const shouldFreeze = byId("freeze").checked && !muted && stillSeconds >= FREEZE_AFTER;
-  if (shouldFreeze && !frozen) {
-    frozen = true;
-    startHolds(now + .01);
-  } else if (!shouldFreeze && frozen) {
-    frozen = false;
-    releaseHolds(now);
-    nextTime = now + .018;
-  }
-  if (!frozen) {
-    if (nextTime === undefined || nextTime < now) nextTime = now + .018;
-    while (nextTime < now + .045) nextTime += scheduleStep(nextTime);
-  }
-  const label = frozen ? "停止中" : Math.round(bpmFor()) + " BPM";
+  if (nextTime === undefined || nextTime < now) nextTime = now + .018;
+  while (nextTime < now + .045) nextTime += scheduleStep(nextTime);
+  const label = Math.round(bpmFor()) + " BPM";
   if (byId("tempo-display").textContent !== label) byId("tempo-display").textContent = label;
 }
 
