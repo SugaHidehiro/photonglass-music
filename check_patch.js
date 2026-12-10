@@ -101,7 +101,7 @@ async function checkTimbreEndpoints(page) {
     const probes = window.probes = [];
     const createGain = audio.createGain.bind(audio);
     const makeProbe = (output, value) => {
-      const probe = { v: 1, mode: "scan", swing: 1, base: { ...defaults }, links: [] };
+      const probe = { v: 1, mode: "scan", swing: 1, pitches: "chord", base: { ...defaults }, links: [] };
       if (output === "scene_row") probe.base.scene_wave = 1;
       if (output === "hollow") probe.base.brightness = 1;
       if (output === "fm_ratio") probe.base.fm = 1;
@@ -183,7 +183,7 @@ async function setRange(control, value) {
 }
 
 async function resetRouting(page) {
-  await page.evaluate(() => applyPatch({ v: 1, mode: "scan", swing: 1, base: { ...defaults }, links: [] }));
+  await page.evaluate(() => applyPatch({ v: 1, mode: "scan", swing: 1, pitches: "chord", base: { ...defaults }, links: [] }));
 }
 
 async function checkRouting(page) {
@@ -423,7 +423,7 @@ async function checkRuleDirections(browser, url, errors) {
     const { light, top, bottom } = await page.evaluate(() => {
       const probe = (...pairs) => {
         const links = pairs.map(([input, output]) => link(input, output, findRule({ input, output }).sign));
-        applyPatch({ v: 1, mode: "scan", swing: 1, base: setRuleBases({ ...defaults }, links), links });
+        applyPatch({ v: 1, mode: "scan", swing: 1, pitches: "chord", base: setRuleBases({ ...defaults }, links), links });
       };
       startedAt = 0;
       probe(["light", "register"]);
@@ -500,6 +500,35 @@ async function check() {
       const notes = (await playFor(page, 3000)).filter((note) => note.mode === mode);
       checkNotes(notes, mode);
     }
+    const pitchClasses = async (value) => {
+      await page.locator("#mode").selectOption("scan");
+      await page.locator("#pitches").selectOption(value);
+      const notes = await playFor(page, 3000);
+      assert.ok(notes.length > 0, value + "で発音がありません");
+      return notes.map((note) => ({ pc: wrap(Math.round(69 + 12 * Math.log2(note.hz / 440)), 12), chord: note.chord }));
+    };
+    const wrap = (value, period) => ((value % period) + period) % period;
+    const outside = (list) => list.filter(({ pc, chord }) => !chords[chord]?.includes(pc)).length;
+    assert.equal(outside(await pitchClasses("chord")), 0);
+    assert.ok(outside(await pitchClasses("scale")) > 0, "音階で和音の外の音が鳴りません");
+    assert.ok(outside(await pitchClasses("chromatic")) > 0, "半音ずつで和音の外の音が鳴りません");
+    await page.locator("#pitches").selectOption("chord");
+    console.log("縦の8行の音: 和音だけ／音階／半音ずつ。音階と半音ずつで和音の外の音が鳴る");
+
+    const bands = await page.evaluate(() => {
+      const previous = patch.mode;
+      patch.mode = "bytes";
+      const bytes = new Uint8ClampedArray(width * height * 4).fill(200);
+      const before = scoreFor({ bytes }, 0, []);
+      bytes[bytes.length - 8] = 199; // いちばん下の帯の赤を1画素だけ1変える
+      const after = scoreFor({ bytes }, 0, []);
+      patch.mode = previous;
+      return before.map((column, i) => JSON.stringify(column) !== JSON.stringify(after[i]));
+    });
+    assert.deepEqual(bands.map((changed, i) => changed ? i : -1).filter((i) => i >= 0), [15],
+      "生のバイトが画像の下の端まで読んでいません");
+    console.log("生のバイト: 画像全体を16の帯に分けて読む");
+
     await checkControls(page);
     await checkTimbreEndpoints(page);
     await checkTimbreRouting(page);

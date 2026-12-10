@@ -130,6 +130,7 @@
       <label class="field"><span>プリセット</span><select id="preset" aria-describedby="preset-description"></select></label>
       <label class="field"><span>振れ幅</span><input id="swing" type="range" min="1" max="3" step=".01"></label>
       <label class="field"><span>楽譜の作り方</span><select id="mode"></select></label>
+      <label class="field"><span>縦の8行の音</span><select id="pitches"></select></label>
     </div>
     <p id="preset-description"></p>
     <p id="knob"></p>
@@ -232,6 +233,7 @@ const defaults = {
 const modeNames = {
   scan: "走査線", bits: "ビットプレーン", ca: "セル・オートマトン", bytes: "生のバイト", arp: "アルペジオ"
 };
+const pitchSetNames = { chord: "和音の音だけ", scale: "音階（和音の外の音も）", chromatic: "半音ずつ" };
 const curveNames = { linear: "直線", ease: "ゆっくり立ち上がる", steps: "段階" };
 const curves = { linear: (x) => x, ease: (x) => x * x, steps: (x) => Math.round(x * 4) / 4 };
 const link = (input, output, amount, curve = "linear") => ({ input, output, amount, curve });
@@ -352,7 +354,7 @@ function recalculate() {
 
 function presetPatch(id) {
   const [, , mode, base, links] = presets[id];
-  return { v: 1, mode, swing: defaultSwing, base: { ...defaults, ...base }, links: links.map((route) => ({ ...route })) };
+  return { v: 1, mode, swing: defaultSwing, pitches: "chord", base: { ...defaults, ...base }, links: links.map((route) => ({ ...route })) };
 }
 
 function setRuleBases(base, links) {
@@ -388,7 +390,8 @@ function validatePatch(value) {
     return link(input, output, clamp(amount, -1, 1), curve);
   });
   const swing = Number.isFinite(value.swing) ? clamp(value.swing, 1, 3) : defaultSwing;
-  return { v: 1, mode: value.mode, swing, base, links };
+  const pitches = owns(pitchSetNames, value.pitches) ? value.pitches : "chord";
+  return { v: 1, mode: value.mode, swing, pitches, base, links };
 }
 
 function shareURL() {
@@ -566,6 +569,7 @@ function applyPatch(value, preset = "") {
   byId("preset-description").textContent = presets[preset]?.[1] ?? "";
   byId("swing").value = patch.swing;
   byId("mode").value = patch.mode;
+  byId("pitches").value = patch.pitches;
   for (const { name, control } of outputMeters) control.value = patch.base[name];
   generations = [];
   renderRoutes();
@@ -638,6 +642,11 @@ byId("swing").addEventListener("input", (event) => {
   editPatch();
 });
 addOptions(byId("mode"), modeNames);
+addOptions(byId("pitches"), pitchSetNames);
+byId("pitches").addEventListener("change", (event) => {
+  patch.pitches = event.target.value;
+  editPatch();
+});
 byId("mode").addEventListener("change", (event) => {
   patch.mode = event.target.value;
   generations = [];
@@ -965,8 +974,18 @@ function scoreFor(snapshot, knob, history) {
     return columns.map((_, i) => [degrees - 1 - Math.abs(degrees - 1 - (i % (2 * (degrees - 1))))]);
   }
   if (patch.mode === "bytes") {
+    // 画像の赤・緑・青のバイトを、上から順に16の帯（各3行）に分けて1列ずつ読む。
+    // 帯の中の赤の合計の下位8ビットで高さ、緑でリズム、青で音を足すかを決める。
+    // どの画素が1つ変わっても結果が変わるので、景色の形とは関係なく、わずかな変化で楽譜ががらりと変わる。
+    const band = snapshot.bytes.length / steps;
     return columns.map((_, i) => {
-      const [pitch, rhythm, extra] = snapshot.bytes.subarray(i * 3, i * 3 + 3);
+      let pitch = 0, rhythm = 0, extra = 0;
+      for (let j = i * band; j < (i + 1) * band; j += 4) {
+        pitch += snapshot.bytes[j];
+        rhythm += snapshot.bytes[j + 1];
+        extra += snapshot.bytes[j + 2];
+      }
+      pitch &= 255; rhythm &= 255; extra &= 255;
       if (rhythm < knob) return [];
       return extra > 192 ? [pitch % degrees, extra % degrees] : [pitch % degrees];
     });
@@ -1205,8 +1224,18 @@ function updateSound() {
   }
 }
 
+// 縦の8行をどの音に当てるか。和音＝構成音だけ（3つで1オクターブ上がる）、音階＝和音の根音から始まる
+// 長音階（Am は自然短音階）の7音、半音階＝根音から半音ずつ8つ。
+const majorScale = [0, 2, 4, 5, 7, 9, 11];
+const minorScale = [0, 2, 3, 5, 7, 8, 10];
 function midiFor(degree) {
-  return 12 * (octaveFor() + 1 + Math.floor(degree / 3)) + key.tones[degree % 3];
+  const base = 12 * (octaveFor() + 1);
+  if (patch.pitches === "scale") {
+    const scale = key.name.endsWith("m") ? minorScale : majorScale;
+    return base + 12 * Math.floor(degree / 7) + key.tones[0] + scale[degree % 7];
+  }
+  if (patch.pitches === "chromatic") return base + key.tones[0] + degree;
+  return base + 12 * Math.floor(degree / 3) + key.tones[degree % 3];
 }
 
 function fmRatioFor(value) {
