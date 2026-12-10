@@ -7,7 +7,9 @@ const playwright = require("playwright");
 
 const chords = { C: [0, 4, 7], F: [0, 5, 9], Am: [0, 4, 9], G: [2, 7, 11] };
 const modes = ["scan", "bits", "ca", "bytes", "arp"];
-const presets = ["1", "2", "3", "4", "5", "7", "8", "9", "10"];
+const presets = ["1", "2", "3", "4", "5", "7", "8", "9", "10", "11"];
+const timbreOutputs = ["brightness", "hollow", "scene_wave", "scene_row", "fm", "fm_ratio", "attack",
+  "release", "breath", "detune", "drive", "crush", "cutoff", "resonance"];
 const pageOptions = { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true };
 
 function watchErrors(page, errors) {
@@ -21,20 +23,51 @@ async function watchOscillators(page) {
   await page.evaluate(() => {
     window.notes = [];
     const context = (window.AudioContext || window.webkitAudioContext).prototype;
+    const waves = window.waves = new WeakMap();
+    const tuning = window.oscillatorTuning = new WeakMap();
+    const createWave = context.createPeriodicWave;
+    let waveId = 0;
+    context.createPeriodicWave = function (real, imaginary, ...options) {
+      const wave = createWave.call(this, real, imaginary, ...options);
+      waves.set(wave, { id: ++waveId, real: [...real], imaginary: [...imaginary] });
+      return wave;
+    };
+
+    let nextOscillatorIsNote = false;
+    const watchNote = (play) => (...args) => {
+      nextOscillatorIsNote = true;
+      try { return play(...args); }
+      finally { nextOscillatorIsNote = false; }
+    };
+    tone = watchNote(tone);
+    startDrone = watchNote(startDrone);
     const createOscillator = context.createOscillator;
     context.createOscillator = function () {
       const oscillator = createOscillator.call(this);
-      const frequency = oscillator.frequency;
-      const setFrequency = frequency.setValueAtTime.bind(frequency);
+      const settings = {};
+      tuning.set(oscillator, settings);
+      for (const field of ["frequency", "detune"]) {
+        const param = oscillator[field];
+        const set = param.setValueAtTime.bind(param);
+        param.setValueAtTime = (value, time) => {
+          settings[field] = value;
+          return set(value, time);
+        };
+      }
+      if (!nextOscillatorIsNote) return oscillator;
+      nextOscillatorIsNote = false;
+      const setWave = oscillator.setPeriodicWave.bind(oscillator);
       const start = oscillator.start.bind(oscillator);
-      let hz;
-      frequency.setValueAtTime = (value, time) => {
-        hz = value;
-        return setFrequency(value, time);
+      let wave;
+      oscillator.setPeriodicWave = (value) => {
+        wave = waves.get(value);
+        setWave(value);
       };
       oscillator.start = (time) => {
         start(time);
-        window.notes.push({ hz, time, chord: key?.name, mode: patch.mode });
+        const active = [...voices].filter((voice) => voice.time <= time && time < voice.end).length + Number(Boolean(drone)) + 1;
+        window.notes.push({ hz: settings.frequency, time, chord: key?.name, mode: patch.mode, active, wave,
+          light: inputs.light, brightness: effective.brightness });
       };
       return oscillator;
     };
@@ -56,9 +89,93 @@ function checkNotes(notes, label) {
     const midi = Math.round(pitch);
     assert.ok(Math.abs(pitch - midi) < .001 && chords[note.chord]?.includes(midi % 12),
       label + "・" + note.chord + "の和音外の発音 " + pitch);
+    assert.ok(note.active <= 12, label + "で同時発音が12音を超えました。");
     simultaneous.set(note.time, (simultaneous.get(note.time) ?? 0) + 1);
   }
   assert.ok(Math.max(...simultaneous.values()) <= 3, label + "で同時に4音以上が始まりました。");
+}
+
+async function checkTimbreEndpoints(page) {
+  const settings = await page.evaluate((outputs) => {
+    const original = patch;
+    const result = {};
+    const probes = window.probes = [];
+    const createGain = audio.createGain.bind(audio);
+    const makeProbe = (output, value) => {
+      const probe = presetPatch("1");
+      if (output === "scene_row") probe.base.scene_wave = 1;
+      if (output === "hollow") probe.base.brightness = 1;
+      if (output === "fm_ratio") probe.base.fm = 1;
+      probe.base[output] = value;
+      applyPatch(probe);
+      const wave = toneWave();
+      if (toneWave() !== wave) throw new Error("同じ条件で波形を再作成しました。");
+      const gains = [];
+      const ramps = [];
+      audio.createGain = () => {
+        const node = createGain();
+        gains.push(node);
+        const ramp = node.gain.exponentialRampToValueAtTime.bind(node.gain);
+        node.gain.exponentialRampToValueAtTime = (value, time) => {
+          ramps.push(time);
+          return ramp(value, time);
+        };
+        return node;
+      };
+      const time = audio.currentTime + .1;
+      try { tone(60, time, .072, .15, wave); }
+      finally { delete audio.createGain; }
+      const voice = [...voices].at(-1);
+      const fmOscillator = voice.tuning.find(([node]) => node.type === "sine")?.[0];
+      const fmHz = window.oscillatorTuning.get(fmOscillator)?.frequency;
+      const shaper = voice.nodes.find((node) => node instanceof WaveShaperNode);
+      const bandpass = voice.nodes.find((node) => node.type === "bandpass");
+      const noise = voice.sources.find((node) => node instanceof AudioBufferSourceNode);
+      const disconnected = new Set();
+      for (const node of voice.nodes) {
+        const disconnect = node.disconnect.bind(node);
+        node.disconnect = (...args) => {
+          disconnected.add(node);
+          return disconnect(...args);
+        };
+      }
+      probes.push({ voice, disconnected });
+      voice.end = audio.currentTime;
+      for (const source of voice.sources) source.stop(voice.end);
+      const note = window.notes.pop();
+      return { wave: note.wave, attack: ramps[0] - time, release: ramps[1] - ramps[0],
+        fm: fmHz ? gains[1].gain.value / fmHz : 0, ratio: fmHz ? fmHz / note.hz : null,
+        offsets: voice.tuning.map(([node]) => window.oscillatorTuning.get(node).detune), drive: shaper?.curve[1280],
+        crush: shaper ? new Set(shaper.curve).size : null, breath: Boolean(noise?.buffer && bandpass) };
+    };
+    for (const output of outputs) result[output] = [makeProbe(output, 0), makeProbe(output, 1)];
+    applyPatch(original);
+    return result;
+  }, timbreOutputs.slice(0, 12));
+
+  const [dark, bright] = settings.brightness;
+  assert.ok(Math.abs(dark.wave.imaginary[3]) < Math.abs(bright.wave.imaginary[3]));
+  const [full, hollow] = settings.hollow;
+  assert.ok(Math.abs(full.wave.imaginary[2]) > .1);
+  assert.equal(hollow.wave.imaginary[2], 0);
+  for (const output of ["scene_wave", "scene_row"]) {
+    assert.notDeepEqual(settings[output][0].wave.real, settings[output][1].wave.real, output);
+  }
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < .00001, actual + " ≠ " + expected);
+  settings.fm.forEach(({ fm }, i) => near(fm, [0, 8][i]));
+  settings.fm_ratio.forEach(({ ratio }, i) => near(ratio, [.5, 7][i]));
+  settings.attack.forEach(({ attack }, i) => near(attack, [.002, .8][i]));
+  settings.release.forEach(({ release }, i) => near(release, [.06, 3][i]));
+  assert.deepEqual(settings.breath.map((setting) => setting.breath), [false, true]);
+  assert.deepEqual(settings.detune.map((setting) => setting.offsets), [[0], [0, -25, 25]]);
+  assert.equal(settings.drive[0].drive, undefined);
+  assert.ok(settings.drive[1].drive > .95);
+  assert.equal(settings.crush[0].crush, null);
+  assert.equal(settings.crush[1].crush, 8);
+  await page.waitForFunction(() => window.probes.every(({ voice, disconnected }) =>
+    !voices.has(voice) && disconnected.size === voice.nodes.length));
+  await page.evaluate(() => { delete window.probes; });
+  console.log("音色の12出力: 基準値 0 と 1 で実際の音声設定が変化、同条件で波形を再利用、停止したノードを切断");
 }
 
 async function setRange(control, value) {
@@ -113,10 +230,18 @@ async function checkShare(browser, page, errors) {
     assert.equal(await route.locator('[data-field="input"]').inputValue(), "light");
     assert.equal(await route.locator('[data-field="output"]').inputValue(), "cutoff");
     assert.equal(Number(await route.locator('[data-field="amount"]').inputValue()), -1);
+    const legacy = new URL(url);
+    legacy.hash = "p=" + Buffer.from(JSON.stringify({ v: 1, mode: "scan", base: { timbre: 1, note_length: .4 },
+      links: [{ input: "hue", output: "timbre", amount: -.5, curve: "linear" }] })).toString("base64url");
+    await restored.goto(legacy.href);
+    const old = await restored.evaluate(() => patch);
+    assert.equal(old.base.scene_wave, 1);
+    assert.equal(old.base.note_length, .4);
+    assert.equal(old.links[0].output, "timbre");
   } finally {
     await restored.close();
   }
-  console.log("共有URL: つなぎ・基準値・楽譜の作り方が別ページで復元");
+  console.log("共有URL: つなぎ・基準値・楽譜の作り方が別ページで復元、旧形式も読み込み");
 }
 
 async function checkMuted(page, label) {
@@ -161,6 +286,80 @@ async function checkControls(page) {
   console.log("シャッターの固定とライブ、メインのタップテンポと長押し");
 }
 
+async function checkTimbreRouting(page) {
+  await page.locator("#preset").selectOption("1");
+  await page.locator("#mode").selectOption("arp");
+  await page.getByRole("button", { name: "＋つなぐ", exact: true }).click();
+  const route = page.locator("#routes .route").last();
+  await route.locator('[data-field="input"]').selectOption("light");
+  await route.locator('[data-field="output"]').selectOption("brightness");
+  await setRange(route.locator('[data-field="amount"]'), 1);
+  await setRange(page.locator("#base-brightness"), 0);
+  const start = await page.evaluate(() => window.notes.length);
+  const changed = await page.waitForFunction((index) => {
+    const first = window.notes[index];
+    if (!first?.wave) return false;
+    const next = window.notes.slice(index + 1).find((note) =>
+      Math.abs(note.light - first.light) > .025 && note.wave.id !== first.wave.id);
+    return next && [first, next];
+  }, start, { timeout: 15000 });
+  const [first, next] = await changed.jsonValue();
+  for (const note of [first, next]) assert.ok(Math.abs(note.light - note.brightness) < .001);
+  assert.ok((next.brightness - first.brightness) *
+    (Math.abs(next.wave.imaginary[3]) - Math.abs(first.wave.imaginary[3])) > 0);
+  console.log("明るさ→倍音の明るさ: デモ映像に応じて実効値と倍音係数が変化");
+}
+
+async function checkSceneWave(page) {
+  await page.locator("#preset").selectOption("1");
+  await page.locator("#mode").selectOption("arp");
+  await setRange(page.locator("#base-scene_wave"), 1);
+  const shutter = page.getByRole("button", { name: "シャッター", exact: true });
+  await shutter.tap();
+  assert.match(await page.locator("#score-source").innerText(), /^固定/);
+  await setRange(page.locator("#base-scene_row"), 0);
+  const top = (await playFor(page, 450)).at(-1);
+  assert.ok(top?.wave);
+  await page.evaluate(() => { window.fixedPhoto = photo; });
+  await setRange(page.locator("#base-scene_row"), 1);
+  const bottom = (await playFor(page, 450)).at(-1);
+  assert.ok(bottom?.wave && bottom.wave.id !== top.wave.id);
+  assert.ok(await page.evaluate(() => photo === window.fixedPhoto));
+  assert.notDeepEqual(bottom.wave.real, top.wave.real);
+
+  const box = await shutter.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  try { await page.waitForFunction(() => live); }
+  finally { await page.mouse.up(); }
+  const start = await page.evaluate(() => window.notes.length);
+  const changed = await page.waitForFunction((index) => {
+    const first = window.notes[index];
+    if (!first?.wave) return false;
+    const next = window.notes.slice(index + 1).find((note) =>
+      note.wave.real.some((value, i) => Math.abs(value - first.wave.real[i]) > .005));
+    return next && next.wave.id !== first.wave.id;
+  }, start, { timeout: 10000 });
+  await changed.dispose();
+  console.log("景色の波形: 固定中は選んだ行に追従、ライブ復帰後はデモ映像に応じて係数が更新");
+}
+
+async function checkRandomPatches(page) {
+  const dice = page.getByRole("button", { name: "おまかせ", exact: true });
+  for (let i = 0; i < 20; i++) {
+    await dice.click();
+    const { links, mode, start } = await page.evaluate(() => ({ ...patch, start: window.notes.length }));
+    const routes = links.filter(({ output }) => timbreOutputs.includes(output));
+    assert.ok(routes.length >= 2, "おまかせ " + (i + 1) + " の音色へのつなぎが2本未満です。");
+    const firstNewNote = await page.waitForFunction(({ index, mode }) =>
+      window.notes.slice(index).find((note) => note.mode === mode && note.time <= audio.currentTime),
+      { index: start, mode }, { timeout: 7000 });
+    checkNotes([await firstNewNote.jsonValue()], "おまかせ " + (i + 1));
+    await firstNewNote.dispose();
+  }
+  console.log("おまかせ20回: 毎回音色へのつなぎが2本以上、発音あり");
+}
+
 async function check() {
   const browser = await playwright[process.env.PLAYWRIGHT_BROWSER || "webkit"].launch();
   try {
@@ -179,7 +378,7 @@ async function check() {
       const notes = await playFor(page, 3000);
       checkNotes(notes, "プリセット " + id);
       assert.deepEqual(errors, []);
-      console.log("プリセット " + id + ": " + notes.length + "音、和音内、エラー0件");
+      console.log("プリセット " + (id === "11" ? "景色の音色" : id) + ": " + notes.length + "音、和音内、エラー0件");
     }
 
     await checkRouting(page);
@@ -201,10 +400,14 @@ async function check() {
     await page.locator("#preset").selectOption("1");
     for (const mode of modes) {
       await page.locator("#mode").selectOption(mode);
-      const notes = (await playFor(page, 1400)).filter((note) => note.mode === mode);
+      const notes = (await playFor(page, 3000)).filter((note) => note.mode === mode);
       checkNotes(notes, mode);
     }
     await checkControls(page);
+    await checkTimbreEndpoints(page);
+    await checkTimbreRouting(page);
+    await checkSceneWave(page);
+    await checkRandomPatches(page);
     assert.deepEqual(errors, []);
     console.log("楽譜の5方式: 全方式で発音、コンソールエラー0件");
   } finally {

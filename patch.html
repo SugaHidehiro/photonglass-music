@@ -218,13 +218,18 @@ const outputNames = {
   swing: "スウィング", subdivision: "細かさ", note_length: "音の長さ", timbre: "音色",
   cutoff: "フィルター", resonance: "レゾナンス", reverb: "残響", delay: "ディレイ", pan: "左右",
   volume: "音量", drone: "持続音", chance: "偶然", bend: "音程の揺れ", stutter: "スタッター",
-  loop_b: "2つ目のループ", silence: "沈黙", threshold: "モードのつまみ"
+  loop_b: "2つ目のループ", silence: "沈黙", threshold: "モードのつまみ",
+  brightness: "倍音の明るさ", hollow: "中空さ", scene_wave: "景色の波形", scene_row: "波形を取る行",
+  fm: "FM の深さ", fm_ratio: "FM の比", attack: "立ち上がり", release: "余韻",
+  breath: "息の音", detune: "厚み", drive: "歪み", crush: "粗さ"
 };
 const defaults = {
   tempo: .36, density: .72, register: .48, spread: .8, chord: 0,
   swing: .12, subdivision: .5, note_length: .34, timbre: .4,
   cutoff: .66, resonance: .08, reverb: .17, delay: 0, pan: .5,
-  volume: .76, drone: 0, chance: 0, bend: .5, stutter: 0, loop_b: 0, silence: 0, threshold: .5
+  volume: .76, drone: 0, chance: 0, bend: .5, stutter: 0, loop_b: 0, silence: 0, threshold: .5,
+  brightness: .29, hollow: 1, scene_wave: 0, scene_row: .5, fm: 0, fm_ratio: .08,
+  attack: .3, release: 0, breath: 0, detune: 0, drive: 0, crush: 0
 };
 const modeNames = {
   scan: "走査線", bits: "ビットプレーン", ca: "セル・オートマトン", bytes: "生のバイト", arp: "アルペジオ"
@@ -237,7 +242,7 @@ const presets = {
   2: ["決定と偶然のつまみ", "上・下を押して読むビットを選ぶ。下位ビットほど細かな変化が鳴る。", "bits",
     { threshold: .9 }, [link("up_hold", "threshold", .9), link("down_hold", "threshold", -.9)]],
   3: ["景色の声", "映像の中央の一行から波形を作る。", "scan",
-    { timbre: 1 }, [link("hue", "chord", 1)]],
+    { timbre: 1, scene_wave: 1 }, [link("hue", "chord", 1)]],
   4: ["歩く楽器", "歩調でテンポが変わり、首振りで左右に動き、うなずきで音程が揺れる。", "scan",
     { tempo: .1, pan: 0, bend: 0 }, [link("walk", "tempo", .7), link("head_x", "pan", 1), link("head_y", "bend", 1)]],
   5: ["見つめると澄む", "じっと見るほど音数が減り、音が伸びる。", "scan",
@@ -248,7 +253,12 @@ const presets = {
     {}, [link("dark", "silence", .7, "ease"), link("sameness", "silence", 1)]],
   9: ["生のバイト", "画素のバイトを順に読み、音の高さとリズムを決める。", "bytes", {}, []],
   10: ["押す間隔のテンポ", "メインを叩く間隔でテンポが変わり、押し続けると音が伸びる。", "arp",
-    { tempo: 0 }, [link("tap_tempo", "tempo", 1), link("tap_tempo", "tempo", .2), link("main_hold", "note_length", .64)]]
+    { tempo: 0 }, [link("tap_tempo", "tempo", 1), link("tap_tempo", "tempo", .2), link("main_hold", "note_length", .64)]],
+  11: ["景色の音色", "景色の波形を混ぜ、色や体の動きで響きと音の出だしを変える。", "scan",
+    { hollow: .1, scene_wave: .7, scene_row: 0, brightness: .12, fm: 0, attack: .22 },
+    [link("hue", "hollow", .9), link("saturation", "fm", .45), link("edge", "drive", .5),
+      link("light", "brightness", .85), link("motion", "detune", .85), link("still", "attack", .58),
+      link("center_y", "scene_row", 1)]]
 };
 const rules = [30, 90, 110, 184];
 const chords = [
@@ -297,19 +307,20 @@ function presetPatch(id) {
 const bodyInputs = ["walk", "head_x", "head_y", "still", "motion"];
 const sceneInputs = ["hue", "saturation", "light", "contrast", "edge", "edge_dir", "center_x", "center_y", "sky", "symmetry", "colors", "cut"];
 const otherInputs = ["dark", "sameness", "main_hold", "up_hold", "down_hold", "tap_tempo", "clock", "elapsed", "lfo_slow", "noise"];
+const timbreOutputs = ["brightness", "hollow", "scene_wave", "scene_row", "fm", "fm_ratio", "attack",
+  "release", "breath", "detune", "drive", "crush", "cutoff", "resonance"];
+const visualInputs = [...bodyInputs, ...sceneInputs];
 const diceOutputs = Object.keys(outputNames).filter((name) => !["volume", "silence", "stutter"].includes(name));
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const between = (low, high) => low + Math.random() * (high - low);
 
-function randomLink(input, taken) {
-  for (let tries = 0; tries < 20; tries++) {
-    const output = pick(diceOutputs);
-    if (taken.has(input + ">" + output)) continue;
-    taken.add(input + ">" + output);
-    const amount = Math.round((Math.random() < .25 ? -1 : 1) * between(.45, 1) * 100) / 100;
-    return link(input, output, amount, Math.random() < .2 ? pick(["ease", "steps"]) : "linear");
-  }
-  return null;
+function randomLink(input, taken, outputs = diceOutputs) {
+  const available = outputs.filter((output) => !taken.has(input + ">" + output));
+  if (!available.length) return null;
+  const output = pick(available);
+  taken.add(input + ">" + output);
+  const amount = Math.round((Math.random() < .25 ? -1 : 1) * between(.45, 1) * 100) / 100;
+  return link(input, output, amount, Math.random() < .2 ? pick(["ease", "steps"]) : "linear");
 }
 
 function randomPatch() {
@@ -319,33 +330,61 @@ function randomPatch() {
     chord: Math.random(), swing: between(0, .3), note_length: between(.2, .7), timbre: Math.random(),
     cutoff: between(.45, .85), reverb: between(.1, .5), delay: Math.random() < .5 ? 0 : between(.15, .45),
     drone: Math.random() < .5 ? 0 : between(.15, .45), chance: between(0, .25), threshold: between(.3, .7),
-    loop_b: Math.random() < .3 ? between(.4, .8) : 0
+    loop_b: Math.random() < .3 ? between(.4, .8) : 0,
+    brightness: Math.random(), hollow: Math.random(), scene_wave: Math.random(), scene_row: Math.random(),
+    fm: between(0, .4), fm_ratio: Math.random(), attack: between(0, .55), release: between(0, .55),
+    breath: between(0, .5), detune: Math.random(), resonance: between(0, .35),
+    drive: Math.random() < .5 ? 0 : between(.01, 1), crush: Math.random() < .5 ? 0 : between(.01, 1)
   };
   for (const key of Object.keys(base)) base[key] = Math.round(base[key] * 100) / 100;
   const taken = new Set();
-  const sources = [pick(bodyInputs), pick(sceneInputs)];
+  const body = randomLink(pick(bodyInputs), taken, timbreOutputs);
+  const links = [body, randomLink(pick(sceneInputs), taken, timbreOutputs.filter((name) => name !== body.output))];
   const extra = 1 + Math.floor(Math.random() * 3);
-  for (let i = 0; i < extra; i++) sources.push(Math.random() < .7 ? pick([...bodyInputs, ...sceneInputs]) : pick(otherInputs));
-  const links = sources.map((input) => randomLink(input, taken)).filter(Boolean);
-  return { v: 1, mode: pick(Object.keys(modeNames)), base, links };
+  const mode = pick(Object.keys(modeNames));
+  const limitsThreshold = mode === "scan" || mode === "bytes";
+  if (limitsThreshold) base.threshold = Math.min(base.threshold, .5);
+  // 楽譜の音が消えないよう、密度の下限と走査線・バイトのしきい値の上限を保つ。
+  let densityFloor = base.density;
+  let thresholdCeiling = base.threshold;
+  for (let i = 0; i < extra; i++) {
+    const route = randomLink(pick(Math.random() < .7 ? visualInputs : otherInputs), taken);
+    if (!route) continue;
+    if (route.output === "density" && route.amount < 0) {
+      const limited = Math.max(route.amount, Math.round((.34 - densityFloor) * 100) / 100);
+      densityFloor += limited;
+      route.amount = limited || -route.amount;
+    }
+    if (limitsThreshold && route.output === "threshold" && route.amount > 0) {
+      const limited = Math.min(route.amount, Math.round((.57 - thresholdCeiling) * 100) / 100);
+      thresholdCeiling += limited;
+      route.amount = limited || -route.amount;
+    }
+    links.push(route);
+  }
+  return { v: 1, mode, base, links };
 }
 
 function mutatePatch(value) {
   const next = { ...value, base: { ...value.base }, links: value.links.map((route) => ({ ...route })) };
   const taken = new Set(next.links.map((route) => route.input + ">" + route.output));
   const roll = Math.random();
+  const timbreLinks = next.links.filter((route) => timbreOutputs.includes(route.output));
+  const chooseRoute = () => pick(timbreLinks.length && Math.random() < .7 ? timbreLinks : next.links);
   if (next.links.length === 0 || roll < .25) {
-    const added = randomLink(pick([...bodyInputs, ...sceneInputs]), taken);
+    const added = randomLink(pick(visualInputs), taken, Math.random() < .7 ? timbreOutputs : diceOutputs);
     if (added) next.links.push(added);
   } else if (roll < .45 && next.links.length > 1) {
-    next.links.splice(Math.floor(Math.random() * next.links.length), 1);
+    next.links.splice(next.links.indexOf(chooseRoute()), 1);
   } else if (roll < .7) {
-    const route = pick(next.links);
-    route.input = pick([...bodyInputs, ...sceneInputs, ...otherInputs]);
+    const route = chooseRoute();
+    const sources = [...visualInputs, ...otherInputs].filter((input) => !taken.has(input + ">" + route.output));
+    if (sources.length) route.input = pick(sources);
   } else if (roll < .9) {
-    const route = pick(next.links);
-    const output = pick(diceOutputs);
-    if (!taken.has(route.input + ">" + output)) route.output = output;
+    const route = chooseRoute();
+    const outputs = Math.random() < .7 ? timbreOutputs : diceOutputs;
+    const available = outputs.filter((output) => !taken.has(route.input + ">" + output));
+    if (available.length) route.output = pick(available);
   } else {
     next.mode = pick(Object.keys(modeNames));
   }
@@ -370,6 +409,8 @@ function validatePatch(value) {
   for (const name of Object.keys(base)) {
     if (Number.isFinite(value.base[name])) base[name] = unit(value.base[name]);
   }
+  if (!Number.isFinite(value.base.scene_wave) && base.timbre >= 2 / 3 &&
+      !value.links.some((route) => route?.output === "scene_wave")) base.scene_wave = 1;
   const links = value.links.map(({ input, output, amount, curve }) => {
     if (!owns(inputNames, input) || !owns(outputNames, output) || !owns(curveNames, curve) ||
         !Number.isFinite(amount)) throw new Error("つなぎの指定を読み取れません。");
@@ -859,26 +900,67 @@ function captureScore() {
   rawContext.drawImage(!demo && video.readyState >= 2 ? video : canvas, 0, 0, steps, degrees);
   const nearest = rawContext.getImageData(0, 0, steps, degrees).data;
   const raw = Uint8Array.from(averaged, (_, i) => Math.round(luminance(nearest[4 * i], nearest[4 * i + 1], nearest[4 * i + 2])));
-  const line = Float32Array.from({ length: width }, (_, x) => {
-    const i = 4 * (Math.floor(height / 2) * width + x);
-    return luminance(data[i], data[i + 1], data[i + 2]) / 255;
-  });
-  return { averaged, raw, bytes: data, line };
+  return { averaged, raw, bytes: data };
 }
 
-function waveFor(line) {
-  const real = new Float32Array(25);
-  const imaginary = new Float32Array(25);
+const harmonicCount = 24;
+const waveBasis = Array.from({ length: harmonicCount + 1 }, (_, harmonic) => {
+  const phases = Array.from({ length: width }, (_, x) => 2 * Math.PI * harmonic * x / width);
+  return { cos: phases.map(Math.cos), sin: phases.map(Math.sin) };
+});
+let sceneSpectrum, toneSpectrum;
+
+function spectrumFor(pixels, row) {
+  if (sceneSpectrum?.pixels === pixels && sceneSpectrum.row === row) return sceneSpectrum;
+  const line = Float32Array.from({ length: width }, (_, x) => {
+    const i = 4 * (row * width + x);
+    return luminance(pixels[i], pixels[i + 1], pixels[i + 2]) / 255;
+  });
   const mean = line.reduce((sum, value) => sum + value, 0) / line.length;
-  for (let harmonic = 1; harmonic <= 24; harmonic++) {
-    for (let i = 0; i < line.length; i++) {
-      const phase = 2 * Math.PI * harmonic * i / line.length;
-      const value = 2 * (line[i] - mean) / (line.length * harmonic);
-      real[harmonic] += value * Math.cos(phase);
-      imaginary[harmonic] += value * Math.sin(phase);
+  const peak = Math.max(...line.map((sample) => Math.abs(sample - mean)));
+  const real = new Float32Array(harmonicCount + 1);
+  const imaginary = new Float32Array(harmonicCount + 1);
+  if (peak < .01) {
+    imaginary[1] = 1;
+  } else {
+    for (let harmonic = 1; harmonic <= harmonicCount; harmonic++) {
+      const { cos, sin } = waveBasis[harmonic];
+      for (let x = 0; x < width; x++) {
+        const sample = 2 * (line[x] - mean) / (width * peak);
+        real[harmonic] += sample * cos[x];
+        imaginary[harmonic] += sample * sin[x];
+      }
     }
   }
-  return audio.createPeriodicWave(real, imaginary);
+  return sceneSpectrum = { pixels, row, real, imaginary };
+}
+
+function toneWave() {
+  const { brightness, hollow, scene_wave: mix, scene_row: row, timbre } = effective;
+  const pixels = (live && repeat?.wavePixels) || photo.bytes;
+  const scene = mix > 0 ? spectrumFor(pixels, Math.round(row * (height - 1))) : null;
+  const controls = [brightness, hollow, mix, timbre];
+  if (toneSpectrum?.scene === scene && controls.every((value, i) =>
+    value === toneSpectrum.controls[i] || (value !== 0 && value !== 1 && Math.abs(value - toneSpectrum.controls[i]) < .02))) {
+    return toneSpectrum.wave;
+  }
+  const real = new Float32Array(harmonicCount + 1);
+  const imaginary = new Float32Array(harmonicCount + 1);
+  const exponent = ease(2.6, .5, brightness);
+  const legacyOvertones = ease(.04, 1.35, timbre ** .4);
+  for (let harmonic = 1; harmonic <= harmonicCount; harmonic++) {
+    const even = harmonic % 2 === 0;
+    const polarity = harmonic % 4 > 2 ? -1 : 1;
+    const level = harmonic ** -exponent * (even ? 1 - hollow : 1) * (harmonic === 1 ? 1 : legacyOvertones);
+    real[harmonic] = mix * (scene?.real[harmonic] ?? 0);
+    imaginary[harmonic] = ease(polarity * level, scene?.imaginary[harmonic] ?? 0, mix);
+  }
+  // 同じ景色を撮り直したときは、係数が変わらなければ波形を再利用する。
+  const unchanged = toneSpectrum && real.every((value, i) =>
+    Math.abs(value - toneSpectrum.real[i]) < .0005 && Math.abs(imaginary[i] - toneSpectrum.imaginary[i]) < .0005);
+  const wave = unchanged ? toneSpectrum.wave : audio.createPeriodicWave(real, imaginary);
+  toneSpectrum = unchanged ? { ...toneSpectrum, scene, controls } : { scene, controls, real, imaginary, wave };
+  return wave;
 }
 
 function seedFor(snapshot) {
@@ -962,6 +1044,7 @@ function showColumn(position) {
 
 function setScoreSource(followScene) {
   live = followScene;
+  if (repeat) repeat.wavePixels = undefined;
   byId("score-source").textContent = live ? "ライブ（押して固定）" : "固定（長押しでライブ）";
 }
 
@@ -1044,7 +1127,7 @@ for (const id of ["main", "up", "down"]) {
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 const voiceLimit = 12;
 const onsetLimit = 3;
-let audio, master, impulse, bus, drone, key;
+let audio, master, impulse, bus, drone, key, noiseBuffer, shaperCache;
 let paused = false, muted = false;
 let nextTime, barStep = 0, scoreStep = 0, loopStep = 0, subdivisions = 4;
 let playingCue, repeat;
@@ -1072,7 +1155,8 @@ function makeBus() {
   send.connect(delay).connect(delayGain).connect(exit);
   delay.connect(feedback).connect(delay);
   exit.connect(master);
-  return { filter, pan, exit, reverbGain, delay, feedback, delayGain };
+  const nodes = [filter, pan, exit, reverb, reverbGain, delay, feedback, delayGain].filter(Boolean);
+  return { filter, pan, exit, reverbGain, delay, feedback, delayGain, nodes };
 }
 
 function setBusValues(current, time, smooth) {
@@ -1092,7 +1176,7 @@ function setBusValues(current, time, smooth) {
 function cutSound(time, replace) {
   for (const voice of voices) {
     if (voice.end <= time) continue;
-    voice.oscillator.stop(time);
+    for (const source of voice.sources) source.stop(time);
     voice.end = time;
   }
   if (drone) {
@@ -1101,7 +1185,7 @@ function cutSound(time, replace) {
   }
   if (bus) {
     bus.exit.gain.setValueAtTime(0, time);
-    retiredBuses.push({ exit: bus.exit, time });
+    retiredBuses.push({ nodes: bus.nodes, time });
   }
   bus = replace ? makeBus() : null;
   if (bus) setBusValues(bus, time, false);
@@ -1127,7 +1211,9 @@ function updateSound() {
   if (bus) setBusValues(bus, time, true);
   const bend = 50 * (2 * effective.bend - 1);
   for (const voice of voices) {
-    if (voice.time <= time && time < voice.end) voice.oscillator.detune.setTargetAtTime(bend, time, .025);
+    if (voice.time > time || time >= voice.end || voice.bend === bend) continue;
+    for (const [oscillator, offset] of voice.tuning) oscillator.detune.setTargetAtTime(bend + offset, time, .025);
+    voice.bend = bend;
   }
   if (drone && drone.time <= time) {
     drone.oscillator.detune.setTargetAtTime(bend, time, .025);
@@ -1148,26 +1234,118 @@ function midiFor(degree) {
   return 12 * (octaveFor() + 1 + Math.floor(degree / 3)) + key.tones[degree % 3];
 }
 
+function fmRatioFor(value) {
+  const ratio = ease(.5, 7, value);
+  for (const anchor of [.5, 1, 2, 3]) {
+    const distance = Math.abs(ratio - anchor);
+    if (distance < .18) return ease(ratio, anchor, .6 * (1 - distance / .18));
+  }
+  return ratio;
+}
+
+function shaperCurve(drive, crush) {
+  if (shaperCache?.drive === drive && shaperCache.crush === crush) return shaperCache.curve;
+  const strength = 1 + 14 * drive;
+  const peak = Math.tanh(strength);
+  const steps = Math.round(2 ** ease(16, 3, crush)) - 1;
+  const curve = Float32Array.from({ length: 2049 }, (_, i) => {
+    const x = i / 1024 - 1;
+    const shaped = ease(x, Math.tanh(x * strength) / peak, drive);
+    return crush > 0 ? 2 * Math.round((shaped + 1) * steps / 2) / steps - 1 : shaped;
+  });
+  shaperCache = { drive, crush, curve };
+  return curve;
+}
+
+function connectBreath(mix, frequency, time, amount, sources, nodes) {
+  if (!noiseBuffer) {
+    noiseBuffer = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+    const samples = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = 2 * Math.random() - 1;
+  }
+  const source = audio.createBufferSource();
+  source.buffer = noiseBuffer;
+  source.loop = true;
+  const filter = audio.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.frequency.value = clamp(4 * frequency, 320, 6500);
+  filter.Q.value = .8;
+  const gain = audio.createGain();
+  gain.gain.value = .45 * amount;
+  source.connect(filter).connect(gain).connect(mix);
+  sources.push(source);
+  nodes.push(source, filter, gain);
+  source.start(time, Math.random());
+}
+
 function tone(midi, time, length, level, wave) {
-  const oscillator = audio.createOscillator();
+  const { attack, release, fm, fm_ratio: ratio, breath, detune, drive, crush } = effective;
+  const frequency = hz(midi);
+  const bend = 50 * (2 * effective.bend - 1);
+  const center = audio.createOscillator();
   const envelope = audio.createGain();
-  if (wave) oscillator.setPeriodicWave(wave);
-  else oscillator.type = effective.timbre < 1 / 3 ? "sine" : "triangle";
-  oscillator.frequency.setValueAtTime(hz(midi), time);
-  oscillator.detune.setValueAtTime(50 * (2 * effective.bend - 1), time);
+  const sources = [center];
+  const nodes = [center, envelope];
+  const tuning = [[center, 0]];
+  let mix = envelope;
+  if (drive > 0 || crush > 0) {
+    const shaper = audio.createWaveShaper();
+    shaper.curve = shaperCurve(drive, crush);
+    shaper.connect(envelope);
+    nodes.push(shaper);
+    mix = shaper;
+  }
+  if (detune > 0) {
+    const layers = audio.createGain();
+    const combined = audio.createGain();
+    layers.gain.value = .24 * detune;
+    combined.gain.value = 1 / (1 + 2 * layers.gain.value);
+    layers.connect(combined).connect(mix);
+    for (const offset of [-25 * detune, 25 * detune]) {
+      const oscillator = audio.createOscillator();
+      oscillator.connect(layers);
+      tuning.push([oscillator, offset]);
+      sources.push(oscillator);
+      nodes.push(oscillator);
+    }
+    mix = combined;
+  }
+  center.connect(mix);
+  for (const [oscillator, offset] of tuning) {
+    oscillator.setPeriodicWave(wave);
+    oscillator.frequency.setValueAtTime(frequency, time);
+    oscillator.detune.setValueAtTime(bend + offset, time);
+    oscillator.start(time);
+  }
+  if (fm > 0) {
+    const modulator = audio.createOscillator();
+    const depth = audio.createGain();
+    const modulationHz = frequency * fmRatioFor(ratio);
+    modulator.frequency.setValueAtTime(modulationHz, time);
+    modulator.detune.setValueAtTime(bend, time);
+    depth.gain.value = 8 * fm * modulationHz;
+    modulator.connect(depth);
+    for (const [oscillator] of tuning) depth.connect(oscillator.frequency);
+    tuning.push([modulator, 0]);
+    sources.push(modulator);
+    nodes.push(modulator, depth);
+    modulator.start(time);
+  }
+  if (breath > 0) connectBreath(mix, frequency, time, breath, sources, nodes);
+
+  const peakTime = time + .002 * 400 ** attack;
+  const endTime = peakTime + .06 * 50 ** release + Math.max(0, length - .072);
   envelope.gain.setValueAtTime(.0001, time);
-  envelope.gain.exponentialRampToValueAtTime(level, time + .012);
-  envelope.gain.exponentialRampToValueAtTime(.0001, time + length);
-  oscillator.connect(envelope).connect(bus.filter);
-  const voice = { oscillator, time, end: time + length + .01 };
+  envelope.gain.exponentialRampToValueAtTime(level, peakTime);
+  envelope.gain.exponentialRampToValueAtTime(.0001, endTime);
+  envelope.connect(bus.filter);
+  const voice = { sources, nodes, tuning, bend, time, end: endTime + .01 };
   voices.add(voice);
-  oscillator.onended = () => {
+  center.onended = () => {
     voices.delete(voice);
-    oscillator.disconnect();
-    envelope.disconnect();
+    for (const node of nodes) node.disconnect();
   };
-  oscillator.start(time);
-  oscillator.stop(voice.end);
+  for (const source of sources) source.stop(voice.end);
 }
 
 function startDrone(time) {
@@ -1203,7 +1381,11 @@ function beginBar(time) {
 
 function showPlayhead() {
   if (!audio) return;
-  while (retiredBuses.length && retiredBuses[0].time <= audio.currentTime) retiredBuses.shift().exit.disconnect();
+  for (let i = retiredBuses.length - 1; i >= 0; i--) {
+    if (retiredBuses[i].time > audio.currentTime) continue;
+    const [{ nodes }] = retiredBuses.splice(i, 1);
+    for (const node of nodes) node.disconnect();
+  }
   while (cues.length && cues[0].time <= audio.currentTime) {
     const cue = playingCue = cues.shift();
     byId("key").textContent = cue.key.name + "（" + cue.key.notes + "）";
@@ -1236,7 +1418,8 @@ function stepPhase() {
     repeat ??= {
       scoreStart: playingCue?.scoreStart ?? scoreStep - nextPhase,
       loopStart: playingCue?.loopStart ?? loopStep - nextPhase,
-      offset: nextPhase
+      offset: nextPhase,
+      waveStep: barStep
     };
   } else repeat = undefined;
   return repeat?.offset ?? barStep % subdivisions;
@@ -1250,6 +1433,7 @@ function scheduleStep(time) {
     updateSound();
   }
   if (!repeat && barStep === 0) beginBar(time);
+  if (repeat && live && repeat.waveStep === 0) repeat.wavePixels = previousPixels;
   const stepTime = 60 / bpmFor() / subdivisions;
   const duration = stepTime * (1 + (phase % 2 ? -1 : 1) * .48 * effective.swing);
   const scoreStart = repeat?.scoreStart ?? scoreStep - phase;
@@ -1260,19 +1444,23 @@ function scheduleStep(time) {
   refreshScore();
   cues.push({ time, position, key, scoreStart, loopStart });
   if (!muted) {
-    if (effective.drone > 0 && !drone) startDrone(time);
+    const active = [...voices].filter((voice) => voice.time <= time && time < voice.end).length;
+    if (effective.drone > 0 && !drone && active < voiceLimit) startDrone(time);
     const secondary = effective.loop_b > 0 ? secondScore[other] : [];
     const notes = chooseNotes(score[position], secondary, position);
-    const wave = effective.timbre >= 2 / 3 ? (photo.wave ??= waveFor(photo.line)) : null;
     const length = duration * (.23 + 2.7 * effective.note_length) + .018;
-    const active = [...voices].filter((voice) => voice.time <= time && time < voice.end).length;
     const available = Math.min(onsetLimit - Number(drone?.time === time), voiceLimit - active - Number(Boolean(drone)));
+    let wave;
     for (const degree of notes.slice(0, Math.max(0, available))) {
       if (effective.silence > 0 && Math.random() < effective.silence) continue;
+      wave ??= toneWave();
       tone(midiFor(degree), time, length, .15, wave);
     }
   }
-  if (repeat) repeat.offset = (phase + 1) % subdivisions;
+  if (repeat) {
+    repeat.offset = (phase + 1) % subdivisions;
+    repeat.waveStep = (repeat.waveStep + 1) % (4 * subdivisions);
+  }
   else {
     barStep = (barStep + 1) % (4 * subdivisions);
     scoreStep++;
@@ -1386,9 +1574,22 @@ function reset() {
   stream?.getTracks().forEach((track) => track.stop());
   stream = undefined;
   video.srcObject = null;
+  if (audio) {
+    const lastDrone = drone;
+    cutSound(audio.currentTime, false);
+    lastDrone?.oscillator.disconnect();
+    lastDrone?.gain.disconnect();
+    for (const voice of voices) {
+      for (const node of voice.nodes) node.disconnect();
+    }
+    for (const retired of retiredBuses) {
+      for (const node of retired.nodes) node.disconnect();
+    }
+  }
   if (audio && audio.state !== "closed") audio.close().catch(() => {});
   audio = master = bus = drone = key = nextTime = scene = photo = secondPhoto = startedAt = undefined;
   previousPixels = lastShift = undefined;
+  sceneSpectrum = toneSpectrum = noiseBuffer = shaperCache = undefined;
   paused = muted = false;
   barStep = scoreStep = loopStep = 0;
   playingCue = undefined;
