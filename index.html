@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PHOTON GLASS｜景色の音</title>
+<style>
+  :root {
+    color-scheme: light;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+    color: #182420;
+    background: #fff;
+    --accent: #225744;
+    --line: #d9e1dc;
+    --surface: #f1f6f3;
+    --muted: #465c52;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
+  main, .keys { width: min(100%, 560px); margin-inline: auto; }
+  main { flex: 1; padding: 20px 16px 14px; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 1.3rem; letter-spacing: .05em; }
+  h2 { font-size: .95rem; }
+  button {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    font-weight: 650;
+    min-height: 48px;
+    padding: 8px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button:disabled { color: var(--muted); opacity: .55; cursor: default; }
+  .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .primary:disabled { color: #fff; }
+  .top, .section-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .caption, #count, #empty, .range { color: var(--muted); font-size: .81rem; }
+  #start { width: 100%; margin-top: 24px; }
+  #error { color: #992d26; font-size: .9rem; margin-top: 12px; }
+  .preview {
+    background: var(--surface);
+    border-radius: 10px;
+    height: clamp(110px, 23vh, 230px);
+    overflow: hidden;
+    margin-block: 12px;
+  }
+  video, canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .measurements {
+    display: grid;
+    gap: 5px 10px;
+    grid-template-columns: max-content minmax(0, 1fr) 3.8ch;
+    align-items: center;
+    font-size: .81rem;
+  }
+  .meter { height: 6px; overflow: hidden; background: var(--surface); border-radius: 6px; }
+  .meter span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+  .value, #count { font-variant-numeric: tabular-nums; text-align: right; }
+  .section-title { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
+  #key { font-weight: 750; }
+  ol { list-style: none; margin: 7px 0 0; padding: 0; display: grid; gap: 5px; }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: .85rem;
+  }
+  li[aria-current="true"] { border-color: var(--accent); background: var(--surface); font-weight: 700; }
+  li .range { margin-left: auto; }
+  .swatch { width: 12px; height: 12px; border-radius: 50%; border: 1px solid #18242035; }
+  #empty { margin-top: 7px; }
+  .dock {
+    position: sticky;
+    bottom: 0;
+    border-top: 1px solid var(--line);
+    background: #fff;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 8px 16px; }
+  .keys button { grid-column: span 2; font-size: .85rem; }
+  .keys button:nth-child(n + 4) { grid-column: span 3; }
+  .keys b { display: block; font-size: .72rem; font-weight: 500; }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>PHOTON GLASS</h1>
+    <span class="caption">景色の音</span>
+    <a class="caption" href="lab.html">実験室へ</a>
+  </header>
+  <button id="start" class="primary" type="button">はじめる</button>
+  <p id="error" role="alert" hidden></p>
+  <p id="audio-state" role="status" hidden style="font-weight:600"></p>
+  <div id="instrument" hidden>
+    <div class="preview">
+      <video id="camera" muted autoplay playsinline hidden></video>
+      <canvas id="frame" width="64" height="48" role="img" aria-label="デモ映像" hidden></canvas>
+    </div>
+    <div class="measurements" id="measurements" aria-label="映像の解析値"></div>
+    <div class="section-title">
+      <h2>いまの和音</h2>
+      <span id="key">—</span>
+    </div>
+    <div class="section-title">
+      <h2>パート</h2>
+      <span id="count" role="status">0 / 4</span>
+    </div>
+    <p id="empty">シャッターでパートを追加</p>
+    <ol id="parts" aria-label="パート一覧"></ol>
+  </div>
+</main>
+<nav id="controls" class="dock" aria-label="演奏の操作" hidden>
+  <div class="keys">
+    <button id="up" type="button">上<b>前のパート</b></button>
+    <button id="shutter" class="primary" type="button" aria-label="シャッター">シャッター<b>パートを追加</b></button>
+    <button id="down" type="button">下<b>次のパート</b></button>
+    <button id="remove" type="button">メイン<b>選択パートを削除</b></button>
+    <button id="pause" type="button">サブ<b id="pause-action">音を止める</b></button>
+  </div>
+</nav>
+<script>
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const demo = new URLSearchParams(location.search).get("demo") === "1";
+const video = byId("camera");
+const canvas = byId("frame");
+const ctx = canvas.getContext("2d", { willReadFrequently: true });
+const { width, height } = canvas;
+const pixels = width * height;
+const luminance = new Float32Array(pixels);
+const previous = new Float32Array(pixels);
+const clamp = (value, max = 1) => Math.min(max, Math.max(0, value));
+const wrap = (value, period) => ((value % period) + period) % period;
+const angleBetween = (from, to) => wrap(to - from + 180, 360) - 180;
+const ease = (previousValue, nextValue, alpha) => previousValue + alpha * (nextValue - previousValue);
+const hueColor = (hue) => `hsl(${hue} 62% 43%)`;
+
+const meters = [
+  ["hue", "色相", 360],
+  ["saturation", "彩度", 1],
+  ["light", "明るさ", 1],
+  ["edge", "エッジ", 1],
+  ["motion", "動き", 1]
+].map(([field, label, max]) => {
+  const name = document.createElement("span");
+  name.textContent = label;
+  const track = document.createElement("div");
+  track.className = "meter";
+  track.setAttribute("aria-hidden", "true");
+  const bar = track.appendChild(document.createElement("span"));
+  const value = document.createElement("span");
+  value.className = "value";
+  byId("measurements").append(name, track, value);
+  return { field, max, bar, value };
+});
+
+let scene;
+let startedAt;
+let stream;
+let analysisTimer;
+let schedulerTimer;
+
+function drawDemo(seconds) {
+  const phase = seconds % 14;
+  const travel = Math.min(phase, 9);
+  const drift = seconds - phase + travel;
+  const hue = wrap(28 + drift * 8, 360);
+  const brightness = 48 + 16 * Math.sin(drift / 5);
+  ctx.fillStyle = `hsl(${hue} 57% ${brightness}%)`;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = `hsl(${hue + 25} 62% ${brightness + 17}%)`;
+  ctx.fillRect(0, 0, width, 14);
+  const shift = travel * (5 + 3 * Math.sin(travel / 2));
+  for (let column = -10; column < width; column += 7) {
+    const x = wrap(column - shift, width + 12) - 10;
+    const top = 20 + 7 * Math.sin(column);
+    ctx.fillStyle = `hsl(${hue - 18} 69% ${brightness - 25}%)`;
+    ctx.fillRect(x, top, 3, height - top);
+  }
+}
+
+// 各値の最近の最小と最大を覚え、ゆっくり今の値に寄せていく（30秒ほどで景色に慣れる）
+const ranges = {};
+function stretch(field, value, minSpan) {
+  const r = ranges[field] ??= { lo: value, hi: value };
+  r.lo = Math.min(value, r.lo + (value - r.lo) * 0.008);
+  r.hi = Math.max(value, r.hi + (value - r.hi) * 0.008);
+  // 幅の中心を 0.5 にする。変化のない景色では 0.5 にとどまる
+  const span = Math.max(minSpan, r.hi - r.lo);
+  return clamp(0.5 + (value - (r.lo + r.hi) / 2) / span);
+}
+
+function analyze() {
+  if (demo) {
+    drawDemo((performance.now() - startedAt) / 1000);
+  } else {
+    if (video.readyState < 2) return;
+    ctx.drawImage(video, 0, 0, width, height);
+  }
+
+  const rgba = ctx.getImageData(0, 0, width, height).data;
+  let red = 0, green = 0, blue = 0, edge = 0, motion = 0, hx = 0, hy = 0, satSum = 0;
+  for (let i = 0; i < pixels; i++) {
+    const r = rgba[i * 4] / 255;
+    const g = rgba[i * 4 + 1] / 255;
+    const b = rgba[i * 4 + 2] / 255;
+    red += r;
+    green += g;
+    blue += b;
+    const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    luminance[i] = light;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    const sat = mx > 0.06 ? d / mx : 0;
+    satSum += sat;
+    if (d > 0.04) {
+      let h = mx === r ? (g - b) / d : mx === g ? 2 + (b - r) / d : 4 + (r - g) / d;
+      h *= Math.PI / 3;
+      const w = sat * sat;
+      hx += Math.cos(h) * w;
+      hy += Math.sin(h) * w;
+    }
+    if (i % width !== 0) edge += Math.abs(light - luminance[i - 1]);
+    if (i >= width) edge += Math.abs(light - luminance[i - width]);
+    if (scene) motion += Math.abs(light - previous[i]);
+  }
+  previous.set(luminance);
+
+  let hue = scene?.hue ?? 0;
+  if (Math.hypot(hx, hy) / pixels > 0.003) hue = wrap(Math.atan2(hy, hx) * 180 / Math.PI, 360);
+  // 生の値を、最近の景色の中での位置（0〜1）に直す（自動レンジ）。
+  // 同じ部屋の中で少し向きを変えただけでも、音が大きく変わるようにするため。
+  const sample = {
+    hue,
+    saturation: stretch("saturation", satSum / pixels, 0.08),
+    light: stretch("light", (0.2126 * red + 0.7152 * green + 0.0722 * blue) / pixels, 0.12),
+    edge: stretch("edge", edge / (2 * pixels - width - height), 0.02),
+    motion: scene ? clamp(motion / pixels / 0.06) : 0
+  };
+  scene = scene ? {
+    hue: wrap(scene.hue + 0.25 * angleBetween(scene.hue, sample.hue), 360),
+    saturation: ease(scene.saturation, sample.saturation, 0.35),
+    light: ease(scene.light, sample.light, 0.3),
+    edge: ease(scene.edge, sample.edge, 0.4),
+    motion: ease(scene.motion, sample.motion, 0.55)
+  } : sample;
+
+  for (const { field, max, bar, value } of meters) {
+    bar.style.width = `${(scene[field] / max) * 100}%`;
+    value.textContent = max === 360 ? `${Math.floor(scene[field])}°` : scene[field].toFixed(2);
+  }
+  meters[0].bar.style.backgroundColor = hueColor(scene.hue);
+  byId("shutter").disabled = false;
+}
+
+const beat = 60 / 90;
+const stepLength = beat / 4;
+const barSteps = 16;
+const partLimit = 4;
+const timbres = [
+  { wave: "sine", cutoff: 1700, length: 0.28 },
+  { wave: "triangle", cutoff: 2200, length: 0.20 },
+  { wave: "sine", cutoff: 1200, length: 0.55 },
+  { wave: "triangle", cutoff: 900, length: 0.35 }
+];
+const melody = { wave: "triangle", cutoff: 1950 };
+const parts = [];
+let selected = -1;
+let partNumber = 0;
+let audio, master, droneFilter;
+let drones = [];
+let paused = false;
+let nextTime, step;
+let key;
+let pendingLabel;
+
+function hz(midi) {
+  return 440 * 2 ** ((midi - 69) / 12);
+}
+
+function octaveFor(light) {
+  return 3 + Math.min(2, Math.floor(light * 3));
+}
+
+function densityFor(edge) {
+  return 1 + Math.round(clamp(edge) * 7);
+}
+
+// ハーモニカ式：調はハ長調に固定し、鳴らすのは「いまの和音」の構成音だけにする。
+// 色相で4つの和音のどれかを選ぶ。どの和音に移っても、どの音を重ねても濁らない。
+const chords = [
+  { name: "C", notes: "ド・ミ・ソ", tones: [0, 4, 7], from: 0 },      // 赤〜黄
+  { name: "F", notes: "ファ・ラ・ド", tones: [5, 9, 12], from: 90 },  // 黄緑〜緑
+  { name: "Am", notes: "ラ・ド・ミ", tones: [9, 12, 16], from: 180 }, // 水色〜青
+  { name: "G", notes: "ソ・シ・レ", tones: [7, 11, 14], from: 270 }   // 紫〜赤紫
+];
+const keyRoot = 0; // C
+
+function currentChord(hue) {
+  // いまの和音の範囲から 15 度はみ出すまでは変えない（境目で行ったり来たりしないように）
+  if (key) {
+    const center = key.from + 45;
+    if (Math.abs(angleBetween(center, hue)) < 45 + 15) return key;
+  }
+  return chords[Math.floor(wrap(hue, 360) / 90) % 4];
+}
+
+function tone(midi, time, length, level, timbre, destination, endMidi) {
+  const oscillator = audio.createOscillator();
+  const filter = audio.createBiquadFilter();
+  const envelope = audio.createGain();
+  oscillator.type = timbre.wave;
+  oscillator.frequency.setValueAtTime(hz(midi), time);
+  if (endMidi !== undefined) oscillator.frequency.exponentialRampToValueAtTime(hz(endMidi), time + length);
+  filter.type = "lowpass";
+  filter.frequency.value = timbre.cutoff;
+  envelope.gain.setValueAtTime(0.0001, time);
+  envelope.gain.exponentialRampToValueAtTime(level, time + 0.012);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, time + length);
+  oscillator.connect(filter).connect(envelope).connect(destination);
+  oscillator.start(time);
+  oscillator.stop(time + length + 0.01);
+}
+
+function setBar(time) {
+  key = currentChord(scene.hue);
+  const base = 12 * (octaveFor(scene.light) + 1) + keyRoot;
+  drones.forEach((oscillator, index) => {
+    // 持続音は和音の1・3・5番目の音
+    const frequency = hz(base + key.tones[index]);
+    if (step === 0) oscillator.frequency.setValueAtTime(frequency, time);
+    else oscillator.frequency.setTargetAtTime(frequency, time, 0.045);
+  });
+  droneFilter.frequency.setTargetAtTime(900 + 900 * scene.light, time, 0.09);
+  pendingLabel = { time, text: `${key.name}（${key.notes}）` };
+}
+
+// degree は和音の構成音の番号（0,1,2 が1オクターブ目、3,4,5 がその上）
+function midiFor(degree, octave) {
+  return 12 * (octave + 1) + keyRoot + key.tones[degree % 3] + 12 * Math.floor(degree / 3);
+}
+
+function scheduleStep(time) {
+  const position = step % barSteps;
+  if (position === 0) {
+    setBar(time);
+    for (const part of parts) {
+      if (part.startStep === null) part.startStep = step;
+    }
+  }
+  if (paused) return;
+
+  const motion = clamp((scene.motion - 0.1) / 0.8);
+  const subdivision = motion > 0.52 ? 1 : motion > 0.22 ? 2 : 4;
+  const slots = barSteps / subdivision;
+  const liveNotes = Math.min(densityFor(scene.edge), slots);
+  if (position % subdivision === 0 && (position / subdivision * liveNotes) % slots < liveNotes) {
+    const degree = [0, 2, 4, 3, 1, 4, 2, 1][(Math.floor(step / subdivision) + Math.floor(step / barSteps)) % 8];
+    const swell = 0.72 + 0.28 * Math.sin(step * Math.PI / 8);
+    tone(midiFor(degree, octaveFor(scene.light)), time, 0.24, 0.05 + 0.13 * motion * swell, melody, master);
+  }
+  for (const part of parts) {
+    if (part.startStep === null) continue;
+    const positionInLoop = (step - part.startStep) % barSteps;
+    const degree = part.pattern[positionInLoop];
+    if (degree !== undefined) {
+      tone(midiFor(degree, part.octave), time, part.timbre.length, 0.12, part.timbre, part.output);
+    }
+  }
+}
+
+function tick() {
+  if (!scene || audio.state !== "running") return;
+  const now = audio.currentTime;
+  if (pendingLabel && pendingLabel.time <= now) {
+    byId("key").textContent = pendingLabel.text;
+    pendingLabel = undefined;
+  }
+  if (nextTime === undefined) {
+    nextTime = now + 0.04;
+    step = 0;
+    drones.forEach((oscillator) => oscillator.start(nextTime));
+  } else if (nextTime < now) {
+    // バックグラウンドからの復帰時は過ぎた音をまとめて鳴らさない。
+    step += Math.ceil((now - nextTime) / stepLength);
+    nextTime = now + 0.02;
+    if (step % barSteps !== 0) {
+      step += barSteps - step % barSteps;
+    }
+  }
+  while (nextTime < now + 0.1) {
+    scheduleStep(nextTime);
+    nextTime += stepLength;
+    step++;
+  }
+}
+
+function setupSound() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) throw new Error("このブラウザでは音を再生できません。");
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+  audio = new Audio();
+  audio.addEventListener("statechange", showAudioState);
+  const limiter = audio.createDynamicsCompressor();
+  limiter.threshold.value = -10;
+  limiter.ratio.value = 8;
+  limiter.connect(audio.destination);
+  master = audio.createGain();
+  master.gain.value = 0.9;
+  master.connect(limiter);
+  droneFilter = audio.createBiquadFilter();
+  droneFilter.type = "lowpass";
+  const droneGain = audio.createGain();
+  droneGain.gain.value = 0.24;
+  droneFilter.connect(droneGain).connect(master);
+  drones = ["sine", "triangle", "sine"].map((wave) => {
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.type = wave;
+    gain.gain.value = wave === "sine" ? 0.75 : 0.25;
+    oscillator.connect(gain).connect(droneFilter);
+    return oscillator;
+  });
+}
+
+function renderParts() {
+  byId("parts").replaceChildren(...parts.map((part, i) => {
+    const row = document.createElement("li");
+    if (i === selected) row.setAttribute("aria-current", "true");
+    const swatch = document.createElement("span");
+    swatch.className = "swatch";
+    swatch.style.backgroundColor = hueColor(part.hue);
+    swatch.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.textContent = `パート ${part.number}`;
+    const range = document.createElement("span");
+    range.className = "range";
+    range.textContent = ["低音域", "中音域", "高音域"][part.octave - 3];
+    row.append(swatch, label, range);
+    return row;
+  }));
+  byId("empty").hidden = parts.length > 0;
+  byId("count").textContent = `${parts.length} / ${partLimit}`;
+  byId("up").disabled = byId("down").disabled = parts.length < 2;
+  byId("remove").disabled = parts.length === 0;
+}
+
+function removePart(index) {
+  const [part] = parts.splice(index, 1);
+  const now = audio.currentTime;
+  part.output.gain.setTargetAtTime(0, now, 0.004);
+  setTimeout(() => part.output.disconnect(), 35);
+}
+
+byId("shutter").addEventListener("click", () => {
+  if (!scene) return;
+  const { hue, light, edge } = scene;
+  const count = densityFor(edge);
+  const pattern = [];
+  const colorBand = Math.floor(hue / 90);
+  for (let note = 0; note < count; note++) {
+    pattern[Math.floor(note * barSteps / count)] = [0, 2, 4, 3, 1][(note + colorBand) % 5];
+  }
+  if (parts.length === partLimit) removePart(0);
+  const output = audio.createGain();
+  output.connect(master);
+  parts.push({
+    number: ++partNumber, hue, octave: octaveFor(light), timbre: timbres[colorBand],
+    pattern, output, startStep: null
+  });
+  selected = parts.length - 1;
+  const time = audio.currentTime + 0.005;
+  if (!paused) tone(91, time, 0.065, 0.17, timbres[1], master, 73);
+  renderParts();
+});
+
+function moveSelection(direction) {
+  selected = wrap(selected + direction, parts.length);
+  renderParts();
+}
+
+byId("up").addEventListener("click", () => moveSelection(-1));
+byId("down").addEventListener("click", () => moveSelection(1));
+byId("remove").addEventListener("click", () => {
+  if (selected < 0) return;
+  removePart(selected);
+  selected = Math.min(selected, parts.length - 1);
+  renderParts();
+});
+
+byId("pause").addEventListener("click", async () => {
+  if (paused || audio.state !== "running") {
+    try {
+      await audio.resume();
+    } catch {
+      showError("音を再開できません。ページを開き直してください。");
+      return;
+    }
+    paused = false;
+  } else {
+    paused = true;
+  }
+  const now = audio.currentTime;
+  master.gain.setTargetAtTime(paused ? 0 : 0.72, now, 0.012);
+  byId("pause-action").textContent = paused ? "音を再開" : "音を止める";
+});
+
+function showAudioState() {
+  const label = byId("audio-state");
+  if (!label || !audio) return;
+  const running = audio.state === "running";
+  label.textContent = running ? "" : "音が止まっています。画面のどこかをタップすると再開します。";
+  label.hidden = running;
+}
+
+document.addEventListener("pointerdown", () => {
+  if (audio && audio.state !== "running" && audio.state !== "closed" && !paused) {
+    audio.resume().then(showAudioState).catch(() => {});
+  }
+}, true);
+
+function showError(message) {
+  byId("error").textContent = message;
+  byId("error").hidden = false;
+}
+
+async function startCamera() {
+  if (!window.isSecureContext) throw new Error("カメラを使うには、iPhoneのSafariでHTTPSのURLを開いてください。");
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("このブラウザではカメラを使えません。");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    video.srcObject = stream;
+    await video.play();
+    stream.getVideoTracks()[0].addEventListener("ended", () => {
+      reset();
+      showError("カメラが停止しました。「はじめる」を押して開き直してください。");
+    });
+  } catch (error) {
+    const reasons = {
+      NotAllowedError: "カメラの使用が許可されていません。Safariのカメラ設定を確認してください。",
+      NotFoundError: "カメラが見つかりません。",
+      NotReadableError: "カメラを開けません。他のアプリで使用中の場合は閉じてください。"
+    };
+    throw new Error(reasons[error.name] || `カメラを開けませんでした（${error.name}）。`);
+  }
+}
+
+function reset() {
+  clearInterval(analysisTimer);
+  clearInterval(schedulerTimer);
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = undefined;
+  video.srcObject = null;
+  if (audio && audio.state !== "closed") audio.close().catch(() => {});
+  audio = undefined;
+  scene = nextTime = key = pendingLabel = undefined;
+  paused = false;
+  parts.length = 0;
+  selected = -1;
+  partNumber = 0;
+  byId("pause-action").textContent = "音を止める";
+  byId("key").textContent = "—";
+  byId("instrument").hidden = byId("controls").hidden = true;
+  byId("start").hidden = byId("start").disabled = false;
+}
+
+byId("start").addEventListener("click", async () => {
+  const start = byId("start");
+  start.disabled = true;
+  byId("error").hidden = true;
+  try {
+    setupSound();
+    const outcomes = await Promise.allSettled([audio.resume(), demo ? undefined : startCamera()]);
+    const problem = outcomes.find((outcome) => outcome.status === "rejected");
+    if (problem) throw problem.reason;
+    if (audio.state !== "running") await audio.resume().catch(() => {});
+    showAudioState();
+    video.hidden = demo;
+    canvas.hidden = !demo;
+    start.hidden = true;
+    byId("instrument").hidden = byId("controls").hidden = false;
+    byId("shutter").disabled = true;
+    renderParts();
+    startedAt = performance.now();
+    analyze();
+    analysisTimer = setInterval(analyze, 250);
+    schedulerTimer = setInterval(tick, 25);
+    tick();
+  } catch (error) {
+    reset();
+    showError(error.message || "演奏を開始できませんでした。");
+  }
+});
+</script>
+</body>
+</html>
