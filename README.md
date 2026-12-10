@@ -47,6 +47,10 @@ PLAYWRIGHT_BROWSER=webkit node check.js
 PLAYWRIGHT_BROWSER=webkit node check_lab.js
 ```
 
+## おまかせ（パッチベイ）
+
+設定が面倒なときは「おまかせ」を押すと、楽譜の作り方と3〜5本のつなぎをランダムに選びます。体の動きの入力と景色の入力を1本ずつは必ず入れ、音量や沈黙のように音が消えるつなぎは選びません。「少し変える」は、いまのつなぎ方を1か所だけ変えます。気に入ったら「URLをコピー」で共有できます。上と下の同時押しでも「おまかせ」になります（画面のない PHOTON GLASS での操作を想定）。
+
 ## ライセンス
 
 GPL-3.0-only（PHOTON GLASS のソフトウェアに合わせています）。PHOTON GLASS を基にした試作です。

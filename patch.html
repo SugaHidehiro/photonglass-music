@@ -68,6 +68,7 @@
   #error { color: #9e272c; }
   #status, #preset-description, #audio-state { color: var(--muted); }
   .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .dice { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 12px; }
   label.field { display: grid; gap: 4px; min-width: 0; }
   label.field > span { font-weight: 650; }
   .route { background: var(--surface); border-inline-start: 3px solid var(--signal); border-radius: 6px; padding: 8px; margin-top: 8px; }
@@ -128,6 +129,10 @@
     <div class="settings">
       <label class="field"><span>プリセット</span><select id="preset" aria-describedby="preset-description"></select></label>
       <label class="field"><span>楽譜の作り方</span><select id="mode"></select></label>
+    </div>
+    <div class="dice">
+      <button id="dice" class="primary" type="button">おまかせ</button>
+      <button id="mutate" type="button">少し変える</button>
     </div>
     <p id="preset-description"></p>
     <p id="knob"></p>
@@ -285,6 +290,77 @@ function recalculate() {
 function presetPatch(id) {
   const [, , mode, base, links] = presets[id];
   return { v: 1, mode, base: { ...defaults, ...base }, links: links.map((route) => ({ ...route })) };
+}
+
+// ---- おまかせ：入力と出力をランダムにつなぐ ----
+// 体の動きの入力と景色の入力を最低1本ずつ入れ、音が消えるつなぎ（音量・沈黙）は選ばない。
+const bodyInputs = ["walk", "head_x", "head_y", "still", "motion"];
+const sceneInputs = ["hue", "saturation", "light", "contrast", "edge", "edge_dir", "center_x", "center_y", "sky", "symmetry", "colors", "cut"];
+const otherInputs = ["dark", "sameness", "main_hold", "up_hold", "down_hold", "tap_tempo", "clock", "elapsed", "lfo_slow", "noise"];
+const diceOutputs = Object.keys(outputNames).filter((name) => !["volume", "silence", "stutter"].includes(name));
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const between = (low, high) => low + Math.random() * (high - low);
+
+function randomLink(input, taken) {
+  for (let tries = 0; tries < 20; tries++) {
+    const output = pick(diceOutputs);
+    if (taken.has(input + ">" + output)) continue;
+    taken.add(input + ">" + output);
+    const amount = Math.round((Math.random() < .25 ? -1 : 1) * between(.45, 1) * 100) / 100;
+    return link(input, output, amount, Math.random() < .2 ? pick(["ease", "steps"]) : "linear");
+  }
+  return null;
+}
+
+function randomPatch() {
+  const base = {
+    ...defaults,
+    tempo: between(.2, .6), density: between(.4, .9), register: between(.3, .7), spread: between(.5, 1),
+    chord: Math.random(), swing: between(0, .3), note_length: between(.2, .7), timbre: Math.random(),
+    cutoff: between(.45, .85), reverb: between(.1, .5), delay: Math.random() < .5 ? 0 : between(.15, .45),
+    drone: Math.random() < .5 ? 0 : between(.15, .45), chance: between(0, .25), threshold: between(.3, .7),
+    loop_b: Math.random() < .3 ? between(.4, .8) : 0
+  };
+  for (const key of Object.keys(base)) base[key] = Math.round(base[key] * 100) / 100;
+  const taken = new Set();
+  const sources = [pick(bodyInputs), pick(sceneInputs)];
+  const extra = 1 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < extra; i++) sources.push(Math.random() < .7 ? pick([...bodyInputs, ...sceneInputs]) : pick(otherInputs));
+  const links = sources.map((input) => randomLink(input, taken)).filter(Boolean);
+  return { v: 1, mode: pick(Object.keys(modeNames)), base, links };
+}
+
+function mutatePatch(value) {
+  const next = { ...value, base: { ...value.base }, links: value.links.map((route) => ({ ...route })) };
+  const taken = new Set(next.links.map((route) => route.input + ">" + route.output));
+  const roll = Math.random();
+  if (next.links.length === 0 || roll < .25) {
+    const added = randomLink(pick([...bodyInputs, ...sceneInputs]), taken);
+    if (added) next.links.push(added);
+  } else if (roll < .45 && next.links.length > 1) {
+    next.links.splice(Math.floor(Math.random() * next.links.length), 1);
+  } else if (roll < .7) {
+    const route = pick(next.links);
+    route.input = pick([...bodyInputs, ...sceneInputs, ...otherInputs]);
+  } else if (roll < .9) {
+    const route = pick(next.links);
+    const output = pick(diceOutputs);
+    if (!taken.has(route.input + ">" + output)) route.output = output;
+  } else {
+    next.mode = pick(Object.keys(modeNames));
+  }
+  return next;
+}
+
+function describePatch(value) {
+  const parts = value.links.map(({ input, output, amount }) =>
+    inputNames[input] + "→" + outputNames[output] + (amount < 0 ? "（反転）" : ""));
+  return modeNames[value.mode] + "：" + (parts.join("、") || "つなぎなし");
+}
+
+function rollDice(mutate = false) {
+  applyPatch(mutate ? mutatePatch(patch) : randomPatch());
+  byId("preset-description").textContent = (mutate ? "少し変えた　" : "おまかせ　") + describePatch(patch);
 }
 
 function validatePatch(value) {
@@ -534,6 +610,19 @@ byId("preset").add(new Option("手動で設定", ""));
 byId("preset").options[0].disabled = true;
 addOptions(byId("preset"), Object.fromEntries(Object.entries(presets).map(([id, [name]]) => [id, name])));
 byId("preset").addEventListener("change", (event) => applyPatch(presetPatch(event.target.value), event.target.value));
+byId("dice").addEventListener("click", () => rollDice(false));
+byId("mutate").addEventListener("click", () => rollDice(true));
+// PHOTON GLASS には画面がないので、上と下の同時押しでもおまかせにする
+const heldKeys = new Set();
+for (const id of ["up", "down"]) {
+  byId(id).addEventListener("pointerdown", () => {
+    heldKeys.add(id);
+    if (heldKeys.size === 2) rollDice(false);
+  });
+  for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
+    byId(id).addEventListener(type, () => heldKeys.delete(id));
+  }
+}
 addOptions(byId("mode"), modeNames);
 byId("mode").addEventListener("change", (event) => {
   patch.mode = event.target.value;
