@@ -220,7 +220,7 @@ const outputNames = {
   fm: "FM の深さ", fm_ratio: "FM の比", attack: "立ち上がり", release: "余韻",
   breath: "息の音", detune: "厚み", drive: "歪み", crush: "粗さ", legato: "音のつながり"
 };
-const defaultSwing = 2;
+const defaultSwing = 3;
 const defaults = {
   tempo: .36, density: .72, register: .48, spread: .8, chord: 0,
   swing: .12, subdivision: .5, note_length: .34, timbre: .4,
@@ -759,7 +759,8 @@ function analyze(timestamp, dt) {
       const delta = max - Math.min(r, g, b);
       const sat = max > 15 ? delta / max : 0;
       saturation += sat;
-      if (delta > 10) {
+      // 色相は画面の中央（縦横の真ん中半分）だけで測る。全体の平均だと見ている物の色が埋もれる。
+      if (delta > 10 && 4 * x >= width && 4 * x < 3 * width && 4 * y >= height && 4 * y < 3 * height) {
         const hue = max === r ? (g - b) / delta : max === g ? 2 + (b - r) / delta : 4 + (r - g) / delta;
         hx += Math.cos(hue * Math.PI / 3) * sat ** 2;
         hy += Math.sin(hue * Math.PI / 3) * sat ** 2;
@@ -796,7 +797,7 @@ function analyze(timestamp, dt) {
   const edge = (edgeX + edgeY) / (2 * pixels - width - height);
   const upper = rows.slice(0, height / 2).reduce((sum, value) => sum + value, 0);
   const priorHue = inputs.hue * 360;
-  const hue = Math.hypot(hx, hy) / pixels > .003
+  const hue = Math.hypot(hx, hy) / (pixels / 4) > .003
     ? wrap(Math.atan2(hy, hx) * 180 / Math.PI, 360) : priorHue;
   const motion = unit(difference / pixels / .06 * (.033 / Math.max(.012, dt)));
   stillSeconds = Math.abs(dx) < .35 && Math.abs(dy) < .35 ? stillSeconds + dt : 0;

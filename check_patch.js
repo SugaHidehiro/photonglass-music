@@ -242,10 +242,10 @@ async function checkShare(browser, page, errors) {
     legacy.hash = "p=" + Buffer.from(JSON.stringify({ v: 1, mode: "scan", base: { timbre: 1, note_length: .4 },
       links: [{ input: "hue", output: "timbre", amount: -.5, curve: "linear" }] })).toString("base64url");
     await restored.goto(legacy.href);
-    await restored.waitForFunction(() => patch.swing === 2 && patch.links.length === 1);
+    await restored.waitForFunction(() => patch.swing === 3 && patch.links.length === 1);
     const old = await restored.evaluate(() => patch);
-    assert.equal(old.swing, 2);
-    assert.equal(Number(await swing.inputValue()), 2);
+    assert.equal(old.swing, 3);
+    assert.equal(Number(await swing.inputValue()), 3);
     assert.equal(old.base.scene_wave, 1);
     assert.equal(old.base.note_length, .4);
     assert.deepEqual(old.links, [{ input: "hue", output: "timbre", amount: -.5, curve: "linear" }]);
@@ -390,7 +390,7 @@ async function checkSensoryPreset(page) {
   assert.ok(tempo > 0 && tempo < .05, "テンポが1フレームで大きく変わります");
 
   const swing = page.getByRole("slider", { name: "振れ幅", exact: true });
-  assert.equal(Number(await swing.inputValue()), 2);
+  assert.equal(Number(await swing.inputValue()), 3);
   await page.evaluate(() => { inputs.light = .8; });
   await setRange(swing, 1);
   const narrow = await page.evaluate(() => effective.register);
