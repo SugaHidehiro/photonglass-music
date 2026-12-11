@@ -4,6 +4,7 @@
 
 - **景色の音**（`index.html`）：景色の色・明るさ・ごちゃごちゃ具合・動きで、和音と音の数が変わる。シャッターでループを重ねる。
 - **実験室**（`lab.html`）：シャッターで撮った景色を 16×8 の楽譜として読む。読み方は「走査線」「ビットプレーン」「セル・オートマトン」の3つ。映像のずれから頭の動き（歩調・うなずき・首振り）を取り、音に反映する。
+- **景色を声にする**（`voice/`）：人の声だけで学習した小さなAI（HiFi-GAN V2、約92万パラメータ）の途中に景色を割り込ませ、むりやり音にさせる。
 
 ## 試す
 
@@ -11,6 +12,7 @@
 
 - 景色の音：https://sugahidehiro.github.io/photonglass-music/
 - 実験室：https://sugahidehiro.github.io/photonglass-music/lab.html
+- 景色を声にする：https://sugahidehiro.github.io/photonglass-music/voice/
 
 iPhone は消音モードを切ってください。カメラのないパソコンでは、URL の末尾に `?demo=1` を付けると合成映像で動きます。
 
