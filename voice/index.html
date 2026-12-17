@@ -34,7 +34,7 @@ const say = t => $('msg').textContent = t;
 worker.onmessage = ({ data: d }) => {
   if (d.type === 'ready') { $('start').disabled = $('file').disabled = false; $('start').textContent = 'カメラではじめる'; }
   if (d.type === 'error') say('AIを読み込めませんでした。ページを開き直してください。（' + d.message + '）');
-  if (d.type === 'speed') { slow = d.value < 1.1 ? slow + 1 : 0; window.speed = d.value; if (slow === 4) say('この端末では計算が間に合わず、音が途切れます。'); }
+  if (d.type === 'speed') { slow = d.value < 1.05 ? slow + 1 : 0; window.speed = d.value; if (slow === 4) say('この端末では計算が間に合わず、音が途切れます。'); }
 };
 worker.onerror = e => say('AIを動かせませんでした。（' + (e.message || '不明') + '）');
 async function sound() {
@@ -43,7 +43,7 @@ async function sound() {
   await ac.audioWorklet.addModule('worklet.js');
   node = new AudioWorkletNode(ac, 'player', { numberOfInputs: 0, outputChannelCount: [1] });
   const ch = new MessageChannel(); node.port.postMessage({ port: ch.port1 }, [ch.port1]); worker.postMessage({ type: 'port', port: ch.port2 }, [ch.port2]);
-  node.port.onmessage = ({ data }) => { $('line').style.opacity = 1; $('line').style.left = data * 100 + '%'; };
+  node.port.onmessage = ({ data }) => { window.gaps = data.gaps; window.buf = data.buf; if (data.p < 0) return; $('line').style.opacity = 1; $('line').style.left = data.p * 100 + '%'; };
   const c = ac.createDynamicsCompressor(); c.threshold.value = -14; c.ratio.value = 8; const vol = ac.createGain(); vol.gain.value = .7; node.connect(c).connect(vol).connect(ac.destination);
   ac.onstatechange = () => { if (running && ac && ac.state !== 'running') say('画面をタップすると音を再開します。'); else if (running) say(''); };
 }

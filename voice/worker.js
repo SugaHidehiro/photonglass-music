@@ -1,6 +1,6 @@
 // カメラ画像を列ごとに読み、AIに通して音の断片を作る。
 importScripts('engine.js');
-const N = 32, CTX = 14, H = 128, W = 256, HOP = 256, SR = 22050, LO = -9.9, HI = -0.7;
+const N = 64, CTX = 14, H = 128, W = 256, HOP = 256, SR = 22050, LO = -9.9, HI = -0.7;
 let engine, stat, port, img, cols = [], phase = 0, sweep = 6, mode = 'inner', gain = 0, fadeIn = true, ready = false, want = false;
 
 (async () => {
